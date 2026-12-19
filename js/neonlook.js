@@ -5,7 +5,7 @@ import * as THREE from 'three';
 
 const faces = new Map(), edges = new Map();
 const faceMat = (c) => faces.get(c) ?? faces.set(c, new THREE.MeshLambertMaterial({ color: c, flatShading: true })).get(c);
-export const edgeMat = (c) => edges.get(c) ?? edges.set(c, new THREE.LineBasicMaterial({ color: c })).get(c);
+export const edgeMat = (c) => edges.get(c) ?? edges.set(c, new THREE.LineBasicMaterial({ color: c, toneMapped: false })).get(c);
 
 // Every lit (Lambert / Phong) mesh under `root` becomes a dark face with a neon outline. Glowing
 // (MeshBasic) parts stay as they are: they already read as light.

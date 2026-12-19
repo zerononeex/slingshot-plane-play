@@ -99,6 +99,9 @@ const canvas = $('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: RENDER.antialias, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, RENDER.maxPixelRatio));
 renderer.shadowMap.enabled = false;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.18;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(65, 1, 0.5, 520);
 const world = createWorld(scene);
@@ -119,9 +122,23 @@ plane.root.traverse((o) => { for (const m of [].concat(o.material ?? [])) { keep
 const turntable = createTurntable(PLANE_TUNE, keepShared);
 scene.add(plane.root);
 
-// Fake blob shadow.
-const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-const shadow = new THREE.Mesh(new THREE.CircleGeometry(1.3, 16).rotateX(-Math.PI / 2), shadowMat);
+// v2.6 Soft radial fake contact shadow (visual only; never touches landing logic).
+const shadowTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 4, 32, 32, 30);
+  gr.addColorStop(0, 'rgba(10, 18, 34, 0.92)');
+  gr.addColorStop(0.45, 'rgba(10, 18, 34, 0.52)');
+  gr.addColorStop(0.8, 'rgba(10, 18, 34, 0.14)');
+  gr.addColorStop(1, 'rgba(10, 18, 34, 0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
+const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.45, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+const shadow = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.0).rotateX(-Math.PI / 2), shadowMat);
 scene.add(shadow);
 
 // Cartoon stars (dizzy pilot after a Bonk).
@@ -776,7 +793,7 @@ function onGoalEvent(ev, goals) {
   if (ev.type === 'gate') {
     const i = goals.gates.findIndex((g) => g.n === ev.n), g = goals.gates[i];
     goalView.setCollected(ev.n);
-    fx.sparkleBurst(g.x, goalYs[i], -g.at);
+    fx.gateBurst(g.x, goalYs[i], -g.at);
     sfx.goalGate();
     banner(`GOAL GATE ${gateRank(stageId, ev.n)} — ${ev.count}/${goals.gates.length}!`, 2.2); // v2.3: the sequential number
   } else if (ev.type === 'gateRepass') sfx.goalTick();
@@ -1527,6 +1544,7 @@ function speedFx(dt) {
   feel = easeIntensity(feel, live ? speedIntensity(flight.speed, params.topSpeed, params.boostCap, pulseAge) : 0, dt);
   if (live) {
     plane.trailPoints(_tl, _tr);
+    trails.setClimb(flight.vy);
     trails.update(_tl, _tr, flight.speed, flight.boosting, dt, camera.position, feel);
     streaks.update(flight.speed, dt, feel); // v2.1: harder past the cap
   } else {
@@ -1553,9 +1571,11 @@ function placeShadow(x, y, d) {
   const g = terrain.groundAt(x, d, y);
   const alt = Math.max(0, y - g);
   shadow.position.set(x, g + 0.08, -d);
-  const s = 1 + alt * 0.02;
+  const s = 0.88 + Math.min(2.2, alt * 0.032);
   shadow.scale.set(s, 1, s);
-  shadowMat.opacity = Math.max(0.06, 0.35 - alt * 0.006);
+  const op = Math.max(0, 0.52 * Math.exp(-alt * 0.042));
+  shadowMat.opacity = op;
+  shadow.visible = op > 0.015;
 }
 
 function cameraTarget(out, look) {
@@ -1683,15 +1703,18 @@ function frame(now) {
     } else if (mode === 'shop' || mode === 'title' || mode === 'codes' || mode === 'transfer') {
       plane.root.rotation.y += dt * 0.6; // turntable
     }
-    // Upgrades: a gentle bob (a purchase no longer pops the plane — 2026-10-28).
-    plane.model.position.y = mode === 'shop' ? Math.sin(clock * 1.8) * 0.15 : 0;
+    // Gentle idle bob + subtle sway on Home / Upgrades (never scales the plane — calm-buy invariant).
+    const idleShow = mode === 'shop' || mode === 'title' || mode === 'codes' || mode === 'transfer';
+    plane.model.position.y = idleShow ? Math.sin(clock * 1.8) * (mode === 'shop' ? 0.15 : 0.11) : 0;
+    if (idleShow) plane.model.rotation.z = Math.sin(clock * 1.15) * 0.03;
+    else if (mode === 'aim') plane.model.rotation.z = 0;
     if (mode !== 'aim') world.setBands(world.restPoint);
     world.update(Math.max(0, -plane.root.position.z), plane.root.position.x, dt, camera.position);
     const flying = mode === 'fly' && flight && !flight.ended;
-    const spinRate = (flying && !ejected ? 12 + flight.speed * 1.6 : mode === 'fly' ? 0 : 6) * lo.engine.propSpin;
+    const spinRate = (flying && !ejected ? (12 + flight.speed * 1.6) * (flight.boosting ? 1.45 : 1) : mode === 'fly' ? 0 : 6) * lo.engine.propSpin * (0.85 + lo.band.level * 0.05);
     plane.prop.rotation.z += spinRate * dt;
     plane.propBlurFor(spinRate);
-    plane.animate(dt, clock, flying, flying ? flight.speed : 0, flying && flight.boosting, flying ? flight.vy : 0);
+    plane.animate(dt, clock, flying, flying ? flight.speed : 0, flying && flight.boosting, flying ? flight.vy : 0, flying && !ejected ? steerIn.x : 0, flying && !ejected ? steerIn.y : 0);
     animatePilot(dt);
     if (lo.magnet.sparkle && mode !== 'fly' && Math.random() < dt * 4) magnetSpark(0xffe14d);
     fx.update(dt);
@@ -1780,7 +1803,12 @@ function sweepLoop(L) {
 function collect(pos, opts) {
   const res = stepCoins(world.activeCoins(), pos, STEP, opts);
   if (res.pulled) plane.tractor();
-  if (res.collected) { runCoins += res.collected * (pos === flight ? params.coinMul ?? 1 : 1); sfx.coin(); } // v2.2 DOUBLE COINS (the plane's own grabs)
+  if (res.collected) {
+    runCoins += res.collected * (pos === flight ? params.coinMul ?? 1 : 1);
+    sfx.coin();
+    (ejected ? plane.pilot.group : plane.root).getWorldPosition(_v);
+    fx.coinSparkle(_v.x, _v.y + 0.3, _v.z, Math.min(8, 3 + res.collected));
+  } // v2.2 DOUBLE COINS (the plane's own grabs)
   if (res.pulled && !ejected) magnetSpark(0xfff3b0);
   for (const st of reachStashes(terrain, world.activeCoins(), pos, stashReached)) { // a sub-area's BONUS STASH
     runCoins += st.coins;
@@ -1859,10 +1887,16 @@ function stepGame(dt) {
   }
   if (n === 6) acc = 0;
   for (const ev of flight.events) {
-    if (ev === 'bounce' || ev === 'touchdown' || isGoodLanding(ev)) { // touchdown dust, scaled by the impact
+    if (ev === 'bounce' || ev === 'touchdown' || isGoodLanding(ev)) { // touchdown dust, scaled by grade & impact
       plane.root.getWorldPosition(_v);
       const k = Math.min(1, flight.speed / 30);
-      fx.dust(_v.x, _v.y - 0.5, _v.z, DUST[stageId] ?? 0xd8c8a8, Math.round(6 + 12 * k), 0.6 + 0.6 * k);
+      const dMul = ev === 'super' ? 0.5 : ev === 'perfect' ? 0.65 : ev === 'good' ? 0.85 : 1;
+      fx.dust(_v.x, _v.y - 0.5, _v.z, DUST[stageId] ?? 0xd8c8a8, Math.max(5, Math.round((6 + 12 * k) * dMul)), (0.6 + 0.6 * k) * dMul);
+      if (ev === 'super' || ev === 'perfect') fx.coinSparkle(_v.x, _v.y + 0.2, _v.z, ev === 'super' ? 9 : 6);
+      if (!plane.isShip && ev !== 'bounce') {
+        const sq = ev === 'super' ? 0.45 : ev === 'perfect' ? 0.65 : ev === 'good' ? 0.9 : 0.7 + 0.55 * k;
+        plane.squashWheels(sq);
+      }
     }
     if (ev === 'bounce') {
       sfx.bounce();
@@ -1870,14 +1904,19 @@ function stepGame(dt) {
         plane.root.getWorldPosition(_v);
         for (let i = 0; i < 6; i++) fx.spark(_v.x + (Math.random() - 0.5) * 1.4, _v.y - 0.5, _v.z + (Math.random() - 0.5) * 1.2, 0x7fc8ff);
         fx.puff(_v.x, _v.y - 0.6, _v.z);
-      } else plane.squashWheels();
+      } else plane.squashWheels(0.75 + 0.6 * Math.min(1, flight.speed / 30));
     }
-    if (ev === 'tumble') sfx.bonk();
-    if (ev === 'bonk') { // bounced off something solid: bits + wobble, the flight goes on
+    if (ev === 'tumble') {
+      sfx.bonk();
+      plane.root.getWorldPosition(_v);
+      fx.dust(_v.x, _v.y - 0.4, _v.z, DUST[stageId] ?? 0xd8c8a8, 18, 1.15);
+      if (!plane.isShip) plane.squashWheels(1.4);
+    }
+    if (ev === 'bonk') { // bounced off something solid: puff + bits + wobble, the flight goes on
       sfx.bonk();
       plane.root.getWorldPosition(_v);
       const [c1, c2] = stage.theme.bits ?? [0xffffff, 0xdddddd];
-      fx.bits(_v.x, _v.y + 0.3, _v.z - 1, c1, c2);
+      fx.bonkPuff(_v.x, _v.y + 0.3, _v.z - 1, c1, c2);
       bonkWobble = 0.6;
     }
     if (ev === 'scrape') sfx.scrape();
@@ -2002,10 +2041,16 @@ function stepGame(dt) {
     plane.model.rotation.z *= 0.85;
   }
 
-  // Boost exhaust puffs from the tank.
-  if (flight.boosting && Math.random() < 0.7) {
-    plane.tank.getWorldPosition(_v);
-    fx.puff(_v.x, _v.y, _v.z + 0.6);
+  // Boost exhaust flame from the tank + Dragon fire breath stream (visual only; gameplay untouched).
+  if (flight.boosting) {
+    if (Math.random() < 0.85) {
+      plane.tank.getWorldPosition(_v);
+      fx.boostFlame(_v.x, _v.y, _v.z + 0.35, plane.trailLook);
+    }
+    if (params.fire && !ejected) {
+      plane.root.localToWorld(_v.set(0, 0.25, -2.1));
+      fx.fireBreath(_v.x, _v.y, _v.z, flight.speed);
+    }
   }
 
   // BAD crash only: flames + smoke during the tumble and ~2.5 s after stopping, then they die down.

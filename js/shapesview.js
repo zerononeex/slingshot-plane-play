@@ -37,7 +37,7 @@ function outline(kind) {
 
 export function createShapesView(scene) {
   const labels = Object.fromEntries(Object.keys(SHAPES).map((k) => [k, labelTexture(SHAPES[k].label, NEON[k])]));
-  const mats = Object.fromEntries(Object.keys(SHAPES).map((k) => [k, new THREE.MeshBasicMaterial({ color: NEON[k] })]));
+  const mats = Object.fromEntries(Object.keys(SHAPES).map((k) => [k, new THREE.MeshBasicMaterial({ color: NEON[k], toneMapped: false })]));
   const dimMat = new THREE.MeshBasicMaterial({ color: 0x8a93a6, transparent: true, opacity: 0.35, depthWrite: false });
   const geos = {};
   const tube = (kind) => {

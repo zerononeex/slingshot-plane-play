@@ -5,11 +5,40 @@ import * as THREE from 'three';
 import { funLevel } from './funlines.js';
 import { buildFlyer } from './flyermodels.js';
 
-// v0.7 art pass: every plane material carries baked vertex colours (lighter on top, the colour
-// mid, deeper on the belly) so paint jobs still recolour through material.color.
+// v0.7 / v2.6 art pass: plane materials carry baked vertex colours (lighter on top, deeper belly)
+// plus subtle white-based panel lines so every paint job tints WITH the detailing, never fighting it.
+let panelTex = null;
+export function panelTexture() {
+  if (panelTex) return panelTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 128, 128);
+  // Subtle panel seams + soft specular highlight edge
+  g.strokeStyle = 'rgba(18, 28, 48, 0.14)'; g.lineWidth = 2;
+  for (const p of [32, 64, 96]) {
+    g.beginPath(); g.moveTo(0, p); g.lineTo(128, p); g.stroke();
+    g.beginPath(); g.moveTo(p, 0); g.lineTo(p, 128); g.stroke();
+  }
+  g.strokeStyle = 'rgba(255, 255, 255, 0.35)'; g.lineWidth = 1;
+  for (const p of [34, 66, 98]) {
+    g.beginPath(); g.moveTo(0, p); g.lineTo(128, p); g.stroke();
+  }
+  // Tiny rivet dots along seams
+  g.fillStyle = 'rgba(18, 28, 48, 0.16)';
+  for (const y of [36, 68, 100]) for (let x = 8; x < 128; x += 16) g.fillRect(x, y, 2, 2);
+  panelTex = new THREE.CanvasTexture(c);
+  panelTex.wrapS = panelTex.wrapT = THREE.RepeatWrapping;
+  panelTex.colorSpace = THREE.SRGBColorSpace;
+  panelTex.userData.shared = true;
+  return panelTex;
+}
+
 const lam = (color, extra) => new THREE.MeshLambertMaterial({ color, flatShading: true, vertexColors: true, ...extra });
-// Metal bits (cowls, intake, hub, struts, rims): a subtle Phong sheen — no environment maps.
-const metal = (color) => new THREE.MeshPhongMaterial({ color, flatShading: true, vertexColors: true, specular: 0x9aa3b0, shininess: 46 });
+// Painted airframe sheen: Phong highlight + panel lines (recolours cleanly via material.color).
+const painted = (color, extra) => new THREE.MeshPhongMaterial({ color, map: panelTexture(), flatShading: true, vertexColors: true, specular: 0x6b7c96, shininess: 28, ...extra });
+// Metal bits (cowls, intake, hub, struts, rims, exhausts): crisp Phong sheen — no environment maps.
+const metal = (color) => new THREE.MeshPhongMaterial({ color, flatShading: true, vertexColors: true, specular: 0xc8d4e6, shininess: 64 });
 
 // Bake top-light / belly-shade vertex colours into every mesh of a built model (once, at load).
 const _n = new THREE.Vector3(), _nm = new THREE.Matrix3();
@@ -31,7 +60,7 @@ export function bakeShading(root, top = 1, belly = 0.56) {
   });
 }
 
-// Glass: dark blue-black with a baked diagonal highlight stripe (canvas, made once).
+// Glass canopy: deep sky-tinted blue with dual crisp reflections & slight transparency (Phong specular).
 let glassTex = null;
 function glassTexture() {
   if (glassTex) return glassTex;
@@ -39,17 +68,20 @@ function glassTexture() {
   c.width = c.height = 64;
   const g = c.getContext('2d');
   const base = g.createLinearGradient(0, 0, 0, 64);
-  base.addColorStop(0, '#2a3b66'); base.addColorStop(1, '#0b1224');
+  base.addColorStop(0, '#5882c8'); base.addColorStop(0.55, '#1e3260'); base.addColorStop(1, '#091124');
   g.fillStyle = base; g.fillRect(0, 0, 64, 64);
-  g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 6;
-  g.beginPath(); g.moveTo(10, 64); g.lineTo(44, 0); g.stroke();
-  g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 3;
-  g.beginPath(); g.moveTo(26, 64); g.lineTo(58, 4); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.92)'; g.lineWidth = 6;
+  g.beginPath(); g.moveTo(8, 64); g.lineTo(42, 0); g.stroke();
+  g.strokeStyle = 'rgba(220,244,255,0.48)'; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(24, 64); g.lineTo(56, 2); g.stroke();
+  g.strokeStyle = 'rgba(10,16,32,0.55)'; g.lineWidth = 3;
+  g.strokeRect(1.5, 1.5, 61, 61);
   glassTex = new THREE.CanvasTexture(c);
   glassTex.colorSpace = THREE.SRGBColorSpace;
+  glassTex.userData.shared = true;
   return glassTex;
 }
-const glass = (extra) => new THREE.MeshPhongMaterial({ color: 0xffffff, map: glassTexture(), specular: 0xffffff, shininess: 90, ...extra });
+export const glass = (extra) => new THREE.MeshPhongMaterial({ color: 0xffffff, map: glassTexture(), specular: 0xffffff, shininess: 125, transparent: true, opacity: 0.78, ...extra });
 
 // ---------- v0.7 decals (canvas-made once; they ride on top, so paint jobs still show) ----------
 // Plane identity: tail number (delivery order) + a two-tone stripe kit [main, pin].
@@ -76,8 +108,10 @@ const decalMat = (map) => new THREE.MeshBasicMaterial({ map, transparent: true, 
 
 // Thin dark silhouette lines on the few big parts (fuselage, wing decks, tail): ~8 extra draw calls.
 const EDGE_MAT = new THREE.LineBasicMaterial({ color: 0x0d1626, transparent: true, opacity: 0.38 });
+EDGE_MAT.userData.shared = true;
 // v1.2 the VOID RUNNER: the same lines, glowing cyan (its neon trim).
-const RUNNER_EDGE_MAT = new THREE.LineBasicMaterial({ color: 0x00e5ff });
+const RUNNER_EDGE_MAT = new THREE.LineBasicMaterial({ color: 0x00e5ff, toneMapped: false });
+RUNNER_EDGE_MAT.userData.shared = true;
 function edges(mesh, angle = 28) {
   const l = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, angle), EDGE_MAT);
   mesh.add(l);
@@ -134,52 +168,88 @@ function buildPilot() {
 }
 
 export function buildPlane(tune) {
-  const bodyMat = lam(tune.bodyColor);
-  const wingMat = lam(tune.wingColor);
+  const bodyMat = painted(tune.bodyColor);
+  const wingMat = painted(tune.wingColor);
   const accentMat = lam(tune.accentColor);
   const darkMat = metal(0x333344);
+  const chromeMat = metal(0xc8d2de);
 
   const root = new THREE.Group();   // positioned + rotated by the game
   const model = new THREE.Group();  // local offsets / tumble spin
   root.add(model);
 
+  // Helper: extruded flat wing/tail planform in XZ (points [x, z]).
+  function shapedPanel(pts, thick) {
+    const s = new THREE.Shape();
+    pts.forEach(([x, z], i) => (i ? s.lineTo(x, z) : s.moveTo(x, z)));
+    const g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: false });
+    g.rotateX(Math.PI / 2);
+    g.translate(0, thick / 2, 0);
+    return g;
+  }
+
   // Fuselage: tapered tube along Z.
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.22, 2.2, 8), bodyMat);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.22, 2.2, 10), bodyMat);
   body.rotation.x = Math.PI / 2;
   model.add(body);
   edges(body);
-  const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.42, 0.4, 8), bodyMat);
+  const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.42, 0.44, 10), bodyMat);
   nose.rotation.x = Math.PI / 2;
-  nose.position.z = -1.3;
+  nose.position.z = -1.31;
   model.add(nose);
-  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.43, 0.18, 8), accentMat);
+  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.432, 0.432, 0.18, 10), accentMat);
   stripe.rotation.x = Math.PI / 2;
   stripe.position.z = -0.75;
   model.add(stripe);
 
-  // Windscreen in front of the pilot: dark glossy glass with a highlight stripe.
-  const screen = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), glass());
-  screen.scale.set(1, 0.8, 0.7);
-  screen.position.set(0, 0.3, -0.42);
+  // Windscreen / sleek glass canopy in front of the pilot.
+  const screen = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), glass());
+  screen.scale.set(1.02, 0.85, 0.92);
+  screen.position.set(0, 0.29, -0.44);
   model.add(screen);
 
-  // Engine cowl ring (colour = engine level).
+  // Engine cowl ring (colour = engine level) + twin chrome side exhaust stacks (prop planes).
   const cowlMat = metal(0x888888);
-  const cowl = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.07, 6, 12), cowlMat);
+  const cowl = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.07, 6, 14), cowlMat);
   cowl.position.z = -1.48;
   model.add(cowl);
+  const sideExhausts = new THREE.Group();
+  for (const sx of [-1, 1]) {
+    for (const dz of [-1.18, -0.96]) {
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 0.28, 6), chromeMat);
+      pipe.position.set(sx * 0.41, -0.05, dz);
+      pipe.rotation.set(0.35, 0, -sx * 1.1);
+      sideExhausts.add(pipe);
+    }
+  }
+  model.add(sideExhausts);
 
-  // Wings: separate left/right halves, each shown only when owned.
+  // Wings: separate left/right halves, shaped tapered airfoil planform, upturned winglet, articulated aileron.
   const span = 3.2 * tune.wingScale;
+  const ailerons = [];
   const makeWing = (side) => {
     const g = new THREE.Group();
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(span / 2, 0.1, 0.75), wingMat);
-    slab.position.set(side * span / 4, -0.08, -0.35);
+    const hw = span / 2;
+    const slabGeo = shapedPanel([[0, -0.72], [hw, -0.58], [hw, -0.02], [0, 0.06]], 0.1);
+    const slab = new THREE.Mesh(slabGeo, wingMat);
+    slab.position.set(0, -0.08, 0);
+    slab.scale.x = side;
     g.add(slab);
     edges(slab);
-    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.375, 0.375, 0.1, 8), wingMat);
-    tip.position.set(side * span / 2, -0.08, -0.35);
-    g.add(tip);
+    // Sculpted upturned wingtip winglet
+    const winglet = new THREE.Mesh(shapedPanel([[0, -0.54], [0.24, -0.34], [0.22, -0.02], [0, -0.02]], 0.06), accentMat);
+    winglet.position.set(side * hw, -0.08, 0);
+    winglet.rotation.z = side * 0.55;
+    winglet.scale.x = side;
+    g.add(winglet);
+    // Hinged aileron along the outer trailing edge (deflects from steering X)
+    const ailPivot = new THREE.Group();
+    ailPivot.position.set(side * hw * 0.62, -0.08, -0.02);
+    const ailMesh = new THREE.Mesh(new THREE.BoxGeometry(hw * 0.56, 0.05, 0.14), accentMat);
+    ailMesh.position.z = 0.06;
+    ailPivot.add(ailMesh);
+    g.add(ailPivot);
+    ailerons.push({ pivot: ailPivot, side });
     // Biplane (the Barnstormer): a top wing on two struts, part of the same owned half.
     const upper = new THREE.Group();
     const top = new THREE.Mesh(new THREE.BoxGeometry(span / 2 - 0.3, 0.09, 0.7), wingMat);
@@ -204,28 +274,52 @@ export function buildPlane(tune) {
   const leftWing = makeWing(-1);  // -x = screen-left from the chase camera
   const rightWing = makeWing(1);
 
-  // Tail.
+  // Tail: swept horizontal stabilizer + articulated elevator + swept vertical fin.
   const tail = new THREE.Group();
-  const stab = new THREE.Mesh(new THREE.BoxGeometry(1.3 * tune.wingScale, 0.08, 0.4), wingMat);
-  stab.position.set(0, 0.05, 1.0);
+  const tw = 0.68 * tune.wingScale;
+  const stab = new THREE.Mesh(shapedPanel([[0, -0.22], [tw, -0.08], [tw, 0.16], [0, 0.18], [-tw, 0.16], [-tw, -0.08]], 0.07), wingMat);
+  stab.position.set(0, 0.05, 0.96);
   tail.add(stab);
   edges(stab);
-  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.6, 0.45), wingMat);
-  fin.position.set(0, 0.38, 1.0);
+  const elevatorPivot = new THREE.Group();
+  elevatorPivot.position.set(0, 0.05, 1.14);
+  const elevMesh = new THREE.Mesh(new THREE.BoxGeometry(tw * 1.65, 0.045, 0.13), accentMat);
+  elevMesh.position.z = 0.065;
+  elevatorPivot.add(elevMesh);
+  tail.add(elevatorPivot);
+  const finGeo = shapedPanel([[0, -0.22], [0.64, 0.02], [0.64, 0.24], [0, 0.28]], 0.075);
+  const fin = new THREE.Mesh(finGeo, wingMat);
+  fin.rotation.z = Math.PI / 2;
+  fin.position.set(0, 0.1, 0.98);
   tail.add(fin);
   edges(fin);
   model.add(tail);
 
-  // Propeller.
+  // Propeller: glossy Phong spinner + collar + twin tapered blades + motion blur disc.
   const prop = new THREE.Group();
-  prop.position.z = -1.52;
-  const hub = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.25, 8), darkMat);
+  prop.position.z = -1.54;
+  const spinnerMat = metal(0xe8eef6);
+  const hub = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.32, 12), spinnerMat);
   hub.rotation.x = -Math.PI / 2;
+  hub.position.z = -0.04;
   prop.add(hub);
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.14, 0.04), darkMat);
+  const hubRing = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.06, 12).rotateX(Math.PI / 2), darkMat);
+  hubRing.position.z = 0.1;
+  prop.add(hubRing);
+  const blade = new THREE.Group();
+  for (const s of [-1, 1]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.13, 0.032), darkMat);
+    b.position.x = s * 0.36;
+    b.rotation.x = s * 0.18;
+    blade.add(b);
+    const tipB = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.11, 0.034), lam(0xffd23f));
+    tipB.position.x = s * 0.64;
+    tipB.rotation.x = s * 0.18;
+    blade.add(tipB);
+  }
   prop.add(blade);
   // v1.2 the Void Runner's NEON RING propeller: a glowing ring around the spinning blades.
-  const neonRing = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.04, 6, 32), new THREE.MeshBasicMaterial({ color: 0x00e5ff }));
+  const neonRing = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.04, 6, 32), new THREE.MeshBasicMaterial({ color: 0x00e5ff, toneMapped: false }));
   neonRing.visible = false;
   prop.add(neonRing);
   prop.visible = !!tune.propeller;
@@ -253,7 +347,7 @@ export function buildPlane(tune) {
   radar.add(radarDome);
   const radarMast = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.45, 4), dishMat);
   radarMast.position.y = 0.3; radar.add(radarMast);
-  const tipLamp = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 4), new THREE.MeshBasicMaterial({ color: 0x5fffa0 }));
+  const tipLamp = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 4), new THREE.MeshBasicMaterial({ color: 0x5fffa0, toneMapped: false }));
   tipLamp.position.y = 0.54; radar.add(tipLamp);
   radar.position.set(0, 0.38, 0.55);
   radar.visible = false;
@@ -293,11 +387,12 @@ export function buildPlane(tune) {
   let chuteScale = 1;
   const CHUTE_COLS = [0xff7a1a, 0xff4fa3, 0x3fc5ff, 0x5fe06a, 0xb06aff, 0xffc61a];
 
-  // Wheels (always fitted; size/colour = BOUNCY WHEELS level). Wheel bottoms sit at y -0.6.
+  // Wheels (always fitted; size/colour = BOUNCY WHEELS level) + sleek aerodynamic wheel fairings.
   const tireMat = lam(0x222222);
   const rimMat = metal(0x888888);
   const stripeMat = lam(0xe8262c);
   const gear = new THREE.Group();
+  const fairings = [];
   const wheels = [-1, 1].map((side) => {
     const w = new THREE.Group();
     const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.14, 12), tireMat);
@@ -310,6 +405,12 @@ export function buildPlane(tune) {
     band.rotation.y = Math.PI / 2;
     band.position.x = side * 0.075;
     w.add(band);
+    // Sleek paint-matched wheel spat/fairing hugging the upper wheel (hidden on seaplane floats).
+    const spat = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.58), bodyMat);
+    spat.scale.set(0.85, 1.0, 1.75);
+    spat.position.set(0, 0.03, 0.04);
+    w.add(spat);
+    fairings.push(spat);
     const strut = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.4, 0.05), darkMat);
     strut.position.set(-side * 0.08, 0.2, 0);
     w.add(strut);
@@ -415,17 +516,20 @@ export function buildPlane(tune) {
   root.rotation.order = 'YXZ'; // yaw, then pitch, then roll
 
   // Each stage flies its own plane: colours, wing size, floats.
-  let defaultBody = tune.bodyColor;
+  let defaultBody = tune.bodyColor, defaultStripe = [0x3fc5ff, 0xffffff], planeName = 'Wooden Trainer', planeNum = '01';
+  const _paintTmp = new THREE.Color(), _paintHsl = { h: 0, s: 0, l: 0 };
   function setStagePlane(def) {
     defaultBody = def.body;
     baseFlyer = def.flyer ?? null; // v1.4 a reward flyer: its own model in place of the airframe
     mountFlyer(baseFlyer);
     wingMat.color.setHex(def.wing);
     accentMat.color.setHex(def.accent);
+    spinnerMat.color.setHex(def.accent).lerp(_paintTmp.setHex(0xffffff), 0.35);
     const ws = def.wingScale / tune.wingScale;
     leftWing.scale.x = rightWing.scale.x = ws;
     tail.scale.x = ws;
     floats.visible = !!def.floats;
+    for (const sp of fairings) sp.visible = !def.floats;
     exhaust.visible = !!def.exhaust || !!def.jet;
     leftWing.userData.upper.visible = rightWing.userData.upper.visible = !!def.biplane;
     jet = !!def.jet;
@@ -435,6 +539,7 @@ export function buildPlane(tune) {
     neonRing.visible = runner;
     model.traverse((o) => { if (o.material === EDGE_MAT || o.material === RUNNER_EDGE_MAT) o.material = runner ? RUNNER_EDGE_MAT : EDGE_MAT; });
     prop.visible = !jet && !ship;
+    sideExhausts.visible = !jet && !ship;
     intake.visible = jet;
     shipParts.visible = ship;
     screen.visible = !ship;
@@ -442,8 +547,9 @@ export function buildPlane(tune) {
     leftWing.rotation.z = ship ? -0.3 : 0;        // fins angle up
     rightWing.rotation.z = ship ? 0.3 : 0;
     exhaustMat.color.setHex(jet ? 0xff7a2e : ship ? ION[ionLevel - 1] : 0xffa21f);
-    // v0.7 identity: stripes, roundel number and name lettering per plane; scorch behind exhausts.
+    // v0.7 / v2.6 identity: stripes, roundel number and name lettering per plane; scorch behind exhausts.
     const id = IDENTITY[def.name] ?? { num: '00', stripe: [def.accent, 0xffffff] };
+    planeName = def.name; planeNum = id.num; defaultStripe = id.stripe;
     stripeMain.color.setHex(id.stripe[0]);
     stripePin.color.setHex(id.stripe[1]);
     drawIdentity(def.name, id.num, id.stripe[0], id.stripe[1]);
@@ -493,6 +599,23 @@ export function buildPlane(tune) {
     pilot.chute.children[0].material.color.setHex(CHUTE_COLS[cl]);  // …and striped / recoloured per level
     pilot.chute.children[1].material.color.setHex(cl >= 3 ? 0xffd23f : 0xffffff);
     bodyMat.color.setHex(paint.id === 'default' ? defaultBody : paint.color);
+    // v2.6 Decals & stripes harmonize WITH the chosen paint (never fight it).
+    if (paint.id === 'default') {
+      stripeMain.color.setHex(defaultStripe[0]);
+      stripePin.color.setHex(defaultStripe[1]);
+      drawIdentity(planeName, planeNum, defaultStripe[0], defaultStripe[1]);
+    } else if (paint.tron) {
+      stripeMain.color.setHex(0x00e5ff); stripePin.color.setHex(0xff2bd6);
+      drawIdentity(planeName, planeNum, 0x00e5ff, 0xff2bd6);
+    } else if (paint.rainbow || paint.nebula || paint.dragonwings || paint.starfire || paint.hyperdrive) {
+      stripeMain.color.setHex(0xffffff); stripePin.color.setHex(0xffd23f);
+      drawIdentity(planeName, planeNum, 0xffd23f, 0xffffff);
+    } else {
+      _paintTmp.setHex(paint.color).getHSL(_paintHsl);
+      const sm = _paintTmp.setHSL(_paintHsl.h, Math.min(1, _paintHsl.s * 0.9), _paintHsl.l > 0.55 ? 0.28 : 0.78).getHex();
+      stripeMain.color.setHex(sm); stripePin.color.setHex(0xffffff);
+      drawIdentity(planeName, planeNum, sm, 0xffffff);
+    }
     if (baseFlyer) { // v1.4: a skin paint swaps the model (the Dragonite); other paints recolour the flyer's body
       mountFlyer(paint.skin ?? baseFlyer);
       for (const m of flyer.bodyMats) m.color.setHex(paint.id === 'default' || paint.skin ? flyer.body : paint.color);
@@ -508,22 +631,32 @@ export function buildPlane(tune) {
   let gearSheen = [];
 
   let rainbow = false, nebula = false, dragonwings = false, starfire = false, hyperdrive = false;
-  let squash = 0;
+  let squash = 0, squashMax = 0.2, squashAmp = 0.45;
+  let ailCur = 0, elevCur = 0;
   const _hsl = new THREE.Color();
-  // Per-frame visual life: rainbow paint, wheel squash after a bounce.
+  // Per-frame visual life: rainbow paint, control-surface deflection, wheel squash after a touchdown/bounce.
   // How fast the prop turns (rad/s): fast = a blur disc, slow = the blades.
   function propBlurFor(rate) {
     const k = Math.min(1, Math.max(0, (rate - 14) / 16));
-    blurMat.opacity = 0.9 * k;
+    blurMat.opacity = 0.92 * k;
     propBlur.visible = k > 0.02;
     blade.visible = k < 0.75;
   }
-  function animate(dt, t, flying, speed = 0, boosting = false, climb = 0) {
-    if (flyer) { // v1.4: the Dragon flaps (hard when slow or climbing), props spin, flames flicker
-      flyer.f.animate(dt, flying ? speed : 30, flying ? climb : 0);
+  function animate(dt, t, flying, speed = 0, boosting = false, climb = 0, steerX = 0, steerY = 0) {
+    if (flyer) { // v1.4 / v2.6: Dragon flaps, props blur on speed/boost, flames flare, control surfaces deflect
+      flyer.f.animate(dt, flying ? speed : 30, flying ? climb : 0, boosting, flying ? steerX : 0, flying ? steerY : 0);
     }
-    if (jet) intakeGlowMat.opacity = flying ? Math.min(0.9, 0.2 + speed / 120) * (0.75 + 0.25 * Math.sin(t * (6 + speed * 0.2))) : 0.15;
-    if (ship) { coreMat.opacity = 0.75 + Math.random() * 0.25; core.scale.set(1, 1, boosting ? 1.6 + Math.random() * 0.6 : 1); }
+    // v2.6 Aileron & elevator deflection from steering input (smooth, subtle).
+    const axWant = flying ? Math.max(-1, Math.min(1, steerX)) : 0;
+    const ayWant = flying ? Math.max(-1, Math.min(1, steerY)) : 0;
+    const sk = Math.min(1, dt * 14);
+    ailCur += (axWant - ailCur) * sk;
+    elevCur += (ayWant - elevCur) * sk;
+    for (const a of ailerons) a.pivot.rotation.x = a.side * ailCur * 0.42;
+    elevatorPivot.rotation.x = -elevCur * 0.36;
+
+    if (jet) intakeGlowMat.opacity = flying ? Math.min(0.92, 0.25 + speed / 110 + (boosting ? 0.25 : 0)) * (0.75 + 0.25 * Math.sin(t * (6 + speed * 0.2))) : 0.15;
+    if (ship) { coreMat.opacity = 0.75 + Math.random() * 0.25; core.scale.set(1, 1, boosting ? 1.65 + Math.random() * 0.6 : 1); }
     if (rainbow) bodyMat.color.copy(_hsl.setHSL((t * (flying ? 0.12 : 0.08)) % 1, 0.85, 0.55));
     // v1.0: the spoiler eases up/down; balloons bob
     spoilerUp += (spoilerWant - spoilerUp) * Math.min(1, dt * 14);
@@ -538,22 +671,32 @@ export function buildPlane(tune) {
     beam.visible = beamT > 0;
     if (exhaust.visible) {
       const f = 0.8 + Math.random() * 0.4;
-      // The jet flame grows with speed; the ion exhaust pulses with speed and grows per ION ENGINE level.
-      const len = jet ? (flying ? 1 + Math.min(3, speed / 40) : 0.7)
+      // The jet flame grows with speed + boost; the ion exhaust pulses with speed and grows per ION ENGINE level.
+      const boostMul = boosting ? 1.45 : 1;
+      const len = (jet ? (flying ? 1 + Math.min(3, speed / 40) : 0.7)
         : ship ? (0.7 + 0.18 * ionLevel) * (flying ? 1.2 + Math.min(1.2, speed / 70) * (0.8 + 0.2 * Math.sin(t * 18)) : 0.9)
-        : flying ? 1.6 : 1;
-      exhaust.scale.set(f, f, f * len);
+        : flying ? 1.6 : 1) * boostMul;
+      exhaust.scale.set(f * (boosting ? 1.2 : 1), f * (boosting ? 1.2 : 1), f * len);
       exhaust.position.z = 1.55 + (len - 1) * 0.45;
     }
     if (flyer && (rainbow || nebula || dragonwings || starfire || hyperdrive)) for (const m of flyer.bodyMats) m.color.copy(bodyMat.color);
+    // v2.6 Gear squash on touchdown (scaled by landing grade, damped rebound).
     squash = Math.max(0, squash - dt);
-    const k = squash > 0 ? 0.55 + 0.45 * (1 - squash / 0.15) : 1;
+    const p = squash > 0 ? squash / squashMax : 0;
+    const compress = p > 0 ? Math.sin(p * Math.PI) * squashAmp : 0;
+    const k = Math.max(0.45, 1 - compress);
+    gear.position.y = compress * 0.14;
     for (const w of wheels) {
       w.scale.y = w.scale.x * k;
-      w.scale.z = w.scale.x * (2 - k);
+      w.scale.z = w.scale.x * (1 + compress * 0.65);
     }
   }
-  function squashWheels() { squash = 0.15; }
+  function squashWheels(strength = 1) {
+    const s = Math.max(0.35, Math.min(1.5, strength));
+    squashMax = 0.16 + 0.08 * s;
+    squash = squashMax;
+    squashAmp = Math.min(0.52, 0.26 * s);
+  }
 
   // Put the pilot back in the cockpit (after an eject or a Bonk).
   function seatPilot() {

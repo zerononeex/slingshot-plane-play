@@ -17,14 +17,24 @@ export function createTurntable(tune, keep = new Set()) {
   camera.lookAt(0, -0.1, 0);
   const sky = new THREE.Color(0x9fdcff);
   scene.background = sky;
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9aa8, 1.7));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9aa8, 1.95));
+  const sun = new THREE.DirectionalLight(0xfff6e5, 2.35);
   sun.position.set(4, 8, 6);
   scene.add(sun);
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.8, 0.3, 40), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+  const rim = new THREE.DirectionalLight(0xb8dcff, 0.75);
+  rim.position.set(-5, 3, -6);
+  scene.add(rim);
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.8, 0.3, 40), new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x607080, shininess: 24 }));
   disc.position.y = -1.45;
   scene.add(disc);
-  const blob = new THREE.Mesh(new THREE.CircleGeometry(1.9, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }));
+  const blobTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 4, 32, 32, 30);
+    gr.addColorStop(0, 'rgba(10, 18, 34, 0.65)'); gr.addColorStop(0.55, 'rgba(10, 18, 34, 0.25)'); gr.addColorStop(1, 'rgba(10, 18, 34, 0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const blob = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false }));
   blob.position.y = -1.29;
   scene.add(blob);
   const spin = new THREE.Group();
@@ -36,8 +46,8 @@ export function createTurntable(tune, keep = new Set()) {
     m.root.traverse((o) => {
       if (o.geometry) o.geometry.dispose();
       for (const mat of [].concat(o.material ?? [])) {
-        if (keep.has(mat)) continue;
-        if (mat.map && !keep.has(mat.map)) mat.map.dispose();
+        if (keep.has(mat) || mat.userData?.shared) continue;
+        if (mat.map && !keep.has(mat.map) && !mat.map.userData?.shared) mat.map.dispose();
         mat.dispose();
       }
     });
@@ -65,11 +75,12 @@ export function createTurntable(tune, keep = new Set()) {
     idle = Math.max(0, idle - dt);
     if (dragX === null && idle <= 0) yaw += TURN * dt;
     spin.rotation.y = yaw;
+    spin.rotation.z = Math.sin(clock * 1.1) * 0.035;
     spin.position.y = Math.sin(clock * 1.6) * 0.12;
     blob.scale.setScalar(1 - spin.position.y * 0.6);
     if (model) {
       model.prop.rotation.z += dt * 6;
-      model.animate(dt, clock, false, 0, false, 0);
+      model.animate(dt, clock, false, 0, false, 0, 0, 0);
     }
   }
 

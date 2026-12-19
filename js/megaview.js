@@ -213,7 +213,7 @@ export function createMegaView(scene, fx) {
   const sheetMats = {
     ice: lam(0xd8f6ff, { map: stripeTexture('#bff0ff', '#e8fbff'), emissive: 0x1a4a6a, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
     lava: basic(0xffffff, { map: stripeTexture('#ff7a1a', '#ffc040'), side: THREE.DoubleSide }),
-    water: basic(0xffffff, { map: stripeTexture('#7fd0ff', '#d8f4ff'), transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+    water: new THREE.MeshPhongMaterial({ color: 0xffffff, emissive: 0x164a6a, specular: 0xfff8dc, shininess: 110, map: stripeTexture('#7fd0ff', '#d8f4ff'), transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
   };
   const laneTex = chevrons('#ffd23f');
   const laneMat = new THREE.MeshBasicMaterial({ color: 0xffe08a, map: laneTex, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });

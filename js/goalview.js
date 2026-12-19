@@ -44,9 +44,10 @@ export function createGoalView(scene) {
   scene.add(root);
   const ringGeo = new THREE.TorusGeometry(1, 0.13, 10, 56);
   const glowGeo = new THREE.TorusGeometry(0.86, 0.035, 6, 56);
-  const openMat = new THREE.MeshLambertMaterial({ color: VIOLET, emissive: 0x3a1680 });
-  const doneMat = new THREE.MeshLambertMaterial({ color: GREEN, emissive: 0x145c25, transparent: true, opacity: 0.5, depthWrite: false });
-  const glowMat = new THREE.MeshBasicMaterial({ color: 0xe9ddff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+  const openMat = new THREE.MeshPhongMaterial({ color: VIOLET, emissive: 0x4b20aa, specular: 0xe6d6ff, shininess: 72 });
+  const doneMat = new THREE.MeshLambertMaterial({ color: GREEN, emissive: 0x16642a, transparent: true, opacity: 0.52, depthWrite: false });
+  const flashMat = new THREE.MeshBasicMaterial({ color: 0xe6fff0, transparent: true, opacity: 0.95, toneMapped: false });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xefe6ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
 
   const gates = Array.from({ length: MAX_GATES }, () => {
     const g = new THREE.Group();
@@ -57,15 +58,15 @@ export function createGoalView(scene) {
     g.add(ring, glow, disc);
     g.visible = false;
     root.add(g);
-    return { g, ring, glow, disc, mat, n: 0, rank: 1, size: 1 };
+    return { g, ring, glow, disc, mat, n: 0, rank: 1, size: 1, flash: 0 };
   });
 
   // THE GOAL: a double-width golden ring, a checker trim, a white inner glow and the GOAL disc.
   const goal = new THREE.Group();
-  const goalRing = new THREE.Mesh(new THREE.TorusGeometry(1, 0.26, 12, 72), new THREE.MeshLambertMaterial({ color: GOLD, emissive: 0x7a4a00 }));
-  const trim = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.27, 4, 72, Math.PI * 2), new THREE.MeshBasicMaterial({ map: checkerTexture(), transparent: true, opacity: 0.9 }));
+  const goalRing = new THREE.Mesh(new THREE.TorusGeometry(1, 0.26, 12, 72), new THREE.MeshPhongMaterial({ color: GOLD, emissive: 0x8a5400, specular: 0xfff6cc, shininess: 90 }));
+  const trim = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.27, 4, 72, Math.PI * 2), new THREE.MeshPhongMaterial({ map: checkerTexture(), specular: 0xffffff, shininess: 50, transparent: true, opacity: 0.92 }));
   trim.scale.set(1, 1, 0.35);
-  const goalGlow = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.05, 6, 72), new THREE.MeshBasicMaterial({ color: 0xfff6c8, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const goalGlow = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.05, 6, 72), new THREE.MeshBasicMaterial({ color: 0xfff8d4, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
   const goalDisc = new THREE.Sprite(new THREE.SpriteMaterial({ map: goalTex, transparent: true, depthWrite: false }));
   goal.add(goalRing, trim, goalGlow, goalDisc);
   goal.visible = false;
@@ -83,7 +84,7 @@ export function createGoalView(scene) {
   return {
     // goals = goalsFor(world) (or null), ys = the gates' centre heights, goalY = the goal's, owned = Set of collected numbers.
     build(goals, ys, goalY, owned, open) {
-      for (const o of gates) o.g.visible = false;
+      for (const o of gates) { o.g.visible = false; o.flash = 0; o.g.scale.setScalar(1); }
       goal.visible = goalOn = false;
       if (!goals) return;
       const rank = gateRanks(goals);
@@ -91,6 +92,7 @@ export function createGoalView(scene) {
         const o = gates[i];
         o.n = gt.n; o.rank = rank.get(gt.n); o.size = gt.size;
         o.g.position.set(gt.x, ys[i], -gt.at);
+        o.g.scale.setScalar(1);
         o.ring.scale.setScalar(gt.size);
         o.glow.scale.setScalar(gt.size);
         const k = Math.min(1.7, Math.max(0.8, gt.size / 5.5));
@@ -106,16 +108,27 @@ export function createGoalView(scene) {
       goalDisc.scale.setScalar(5.5 * Math.max(1, gl.size / 9));
       this.showGoal(open, false);
     },
-    setCollected(n) { const o = gates.find((g) => g.n === n && g.g.visible); if (o) look(o, true); },
+    setCollected(n) { const o = gates.find((g) => g.n === n && g.g.visible); if (o) { look(o, true); o.flash = 1; } },
     showGoal(on, burst = true) { goal.visible = goalOn = on; pop = on && burst ? 1 : 0; },
     goalPos(out) { return out.copy(goal.position); },
     update(dt, t) {
-      glowMat.opacity = 0.6 + 0.3 * Math.sin(t * 4);
+      const pulse = 0.5 + 0.5 * Math.sin(t * 3.8);
+      openMat.emissiveIntensity = 0.8 + 0.65 * pulse;
+      glowMat.opacity = 0.62 + 0.34 * pulse;
+      for (const o of gates) {
+        if (o.flash <= 0) continue;
+        o.flash = Math.max(0, o.flash - dt * 2.5);
+        o.g.scale.setScalar(1 + 0.22 * Math.sin(o.flash * Math.PI));
+        o.ring.material = o.flash > 0.62 ? flashMat : doneMat;
+        o.glow.visible = o.flash > 0.3;
+        if (o.flash === 0) { o.g.scale.setScalar(1); o.ring.material = doneMat; o.glow.visible = false; }
+      }
       if (!goalOn) return;
       pop = Math.max(0, pop - dt * 1.4);
       goal.scale.setScalar(1 + 0.35 * Math.sin(pop * Math.PI)); // the appear "pop"
       trim.rotation.z = t * 0.4;
-      goalGlow.material.opacity = 0.65 + 0.3 * Math.sin(t * 5);
+      goalRing.material.emissiveIntensity = 0.85 + 0.6 * (0.5 + 0.5 * Math.sin(t * 4.4));
+      goalGlow.material.opacity = 0.65 + 0.32 * Math.sin(t * 5);
     },
   };
 }

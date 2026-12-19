@@ -28,7 +28,7 @@ export const speedIntensity = (speed, cap, ceiling, pulseAge = Infinity) => Math
 // Everything eases: the shown intensity follows the target at `rate` /s (rises quicker than it falls).
 export const easeIntensity = (shown, target, dt) => shown + (target - shown) * Math.min(1, (target > shown ? 8 : 3) * dt);
 // The soft edge vignette: its strength and how far in from the edge it reaches (tightens slightly with intensity).
-export const vignette = (k) => ({ opacity: 0.55 * k, inner: 72 - 12 * k });
+export const vignette = (k) => ({ opacity: 0.48 * k, inner: 72 - 14 * k });
 
 // v2.1 THE SPEED READOUT (top-left, live): km/h, rounded — gold while the plane is past its cap (boosting).
 export const speedReadout = (speed, cap) => ({ kmh: Math.round(speed * 3.6), gold: speed > cap });
