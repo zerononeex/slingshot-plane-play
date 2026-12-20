@@ -37,6 +37,7 @@ import { createSetPiecesView } from './setpieces.js';
 import { createNeonView } from './neonview.js';
 import { createMegaView } from './megaview.js';
 import { createWorld } from './world.js';
+import { createSkyEnvironment } from './pbrenv.js';
 import { createFx } from './fx.js';
 import { unlockAudio, sfx, audioCtx } from './audio.js';
 import { createMusic } from './music.js';
@@ -103,6 +104,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.18;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
+const skyEnv = createSkyEnvironment(renderer);
+scene.environment = skyEnv;
 const camera = new THREE.PerspectiveCamera(65, 1, 0.5, 520);
 const world = createWorld(scene);
 const fx = createFx(scene);
@@ -119,7 +122,7 @@ plane.setStagePlane(pstage.plane);
 // v1.8 THE HANGAR's turntable (its own small scene; the flying plane's shared materials are never disposed by it)
 const keepShared = new Set();
 plane.root.traverse((o) => { for (const m of [].concat(o.material ?? [])) { keepShared.add(m); if (m.map) keepShared.add(m.map); } });
-const turntable = createTurntable(PLANE_TUNE, keepShared);
+const turntable = createTurntable(PLANE_TUNE, keepShared, skyEnv);
 scene.add(plane.root);
 
 // v2.6 Soft radial fake contact shadow (visual only; never touches landing logic).

@@ -10,8 +10,9 @@ const TURN = (Math.PI * 2) / 8;  // one full circle in 8 s
 const RESUME = 1.6;              // s after a drag before it turns on its own again
 
 // tune = PLANE_TUNE; keep = materials / textures shared with the flying plane (never disposed here).
-export function createTurntable(tune, keep = new Set()) {
+export function createTurntable(tune, keep = new Set(), env = null) {
   const scene = new THREE.Scene();
+  if (env) scene.environment = env;
   const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
   camera.position.set(0, 3.4, 13.5);
   camera.lookAt(0, -0.1, 0);
@@ -44,7 +45,7 @@ export function createTurntable(tune, keep = new Set()) {
 
   function dispose(m) {
     m.root.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
+      if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();
       for (const mat of [].concat(o.material ?? [])) {
         if (keep.has(mat) || mat.userData?.shared) continue;
         if (mat.map && !keep.has(mat.map) && !mat.map.userData?.shared) mat.map.dispose();

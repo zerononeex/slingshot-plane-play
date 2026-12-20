@@ -25,6 +25,7 @@ import { merged, cyl, cone, box, ico } from './meshkit.js';
 import { createSFLayer } from './sfview.js';
 import { sfPostGeo, sfDecorGeo, SF_POST_R0, SF_DECOR_INFO, SF_ATTACH } from './sfdecor.js';
 import { swPostGeo, swDecorGeo, SW_POST_R0, SW_DECOR_INFO, SW_ATTACH } from './swdecor.js';
+import { loadGlb } from './glbloader.js';
 // v1.6 / v1.7: how the mega-stages' dressing floats + moves, and what it carries (sfdecor.js, swdecor.js)
 const DECOR_INFO = { ...SF_DECOR_INFO, ...SW_DECOR_INFO }, ATTACH = { ...SF_ATTACH, ...SW_ATTACH };
 
@@ -328,11 +329,32 @@ export function createMegaView(scene, fx) {
   const ALL_KINDS = ['pine', 'giantTree', 'canopy', 'vines', 'cabin', 'iceFall', 'stoneCircle', 'watchtower', 'ruin', 'mushrooms', 'tent', 'banner', 'siegeTower', 'wagon', 'regiment',
     'obsidian', 'nest', 'smoke', 'lavaFall', 'perchedDragon', 'bones', 'plateau', 'castle', 'bridge', 'waterfall', 'goldenSpire', 'goldenHouse'];
   const GOLD_KIT = ['goldenSpire', 'goldenHouse', 'banner', 'goldenSpire', 'goldenHouse', 'castle', 'goldenSpire', 'banner'];
+  const BLENDER_DECOR = {
+    windmill: './assets/models/sf_windmill.glb',
+    radarDish: './assets/models/sf_radar.glb',
+    waterfall: './assets/models/sf_island.glb',
+    plateau: './assets/models/sf_island.glb',
+  };
   function buildDecor() {
     decor = {};
     KINDS = [...new Set([...arcs.flatMap((a) => a.kit), ...(run.golden ? GOLD_KIT : [])])];
     void ALL_KINDS;
-    for (const k of KINDS) { const m = inst(decorGeo(k), VC, CH * PER); keepM(m); decor[k] = m; }
+    for (const k of KINDS) {
+      const m = inst(decorGeo(k), VC, CH * PER);
+      keepM(m);
+      decor[k] = m;
+      const glbUrl = BLENDER_DECOR[k];
+      if (glbUrl) {
+        loadGlb(glbUrl).then((asset) => {
+          if (!asset || decor[k] !== m) return;
+          let src = null;
+          asset.root.traverse((o) => { if (!src && o.isMesh) src = o; });
+          if (!src) return;
+          m.geometry = src.geometry;
+          m.material = src.material;
+        });
+      }
+    }
     for (const [k, [mat, w, h]] of Object.entries(SHEET)) { const m = inst(new THREE.PlaneGeometry(w, h), sheetMats[mat], CH * PER); keepM(m); sheetMeshes[k] = m; }
     flagMesh = inst(new THREE.PlaneGeometry(5, 3).translate(2.5, 0, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide, flatShading: true }), CH * PER);
     for (let i = 0; i < CH * PER; i++) flagMesh.setColorAt(i, _c.setHex(0xc0392b));

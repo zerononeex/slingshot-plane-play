@@ -823,6 +823,12 @@ export function buildPlane(tune) {
         f.root.position.set(-mid.x * k, -0.6 - box.min.y * k, -mid.z * k); // sits where the stock wheels touch down
         const body = f.def.colors.body, bodyMats = [];
         f.root.traverse((o) => { if (o.isMesh && o.material.color?.getHex() === body && !bodyMats.includes(o.material)) bodyMats.push(o.material); });
+        if (f.onBodyMat) f.onBodyMat((mat) => {
+          if (!bodyMats.includes(mat)) {
+            if (bodyMats[0]) mat.color.copy(bodyMats[0].color);
+            bodyMats.push(mat);
+          }
+        });
         e = { id, f, holder, body, bodyMats };
         flyerCache.set(id, e);
       }

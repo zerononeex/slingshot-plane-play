@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { bakeShading, panelTexture, glass } from './plane.js';
 import { flyerById, flapEffort } from './flyers.js';
+import { loadGlb } from './glbloader.js';
 
 const lam = (color, extra) => new THREE.MeshLambertMaterial({ color, flatShading: true, vertexColors: true, ...extra });
 const painted = (color, extra) => new THREE.MeshPhongMaterial({ color, map: panelTexture(), flatShading: true, vertexColors: true, specular: 0x70829e, shininess: 30, ...extra });
@@ -361,31 +362,56 @@ const BUILD = {
     parts.flame = exhaust(m, [0, 0, 2.2], 0.28, 3.0, 0x8fd0ff);
   },
 
-  arwing(m, c, parts) { // Star Fox all-range fighter — wing insignia + panel lines + boostable twin thrusters
+  arwing(m, c, parts) { // Star Fox all-range fighter — Blender PBR GLB hero model with instant procedural fallback
+    const fb = new THREE.Group();
+    m.add(fb);
     const white = painted(c.body), blue = painted(c.trim);
-    edges(put(m, new THREE.CylinderGeometry(0.05, 0.8, 3.8, 4).rotateX(-Math.PI / 2).rotateZ(Math.PI / 4), white, [0, 0, -0.4], [], [1, 0.55, 1])); // the pointed wedge body
-    edges(put(m, new THREE.BoxGeometry(1.0, 0.4, 0.7), white, [0, 0, 1.6]));
-    put(m, new THREE.SphereGeometry(0.28, 14, 10), glassMat(), [0, 0.45, -0.35], [], [1, 0.7, 2.0]);
-    fin(m, [[0, 0.2], [0.75, 0.75], [0.75, 1.0], [0, 1.15]], blue, [0, 0.35, 0.35]); // the blue tail fin
-    // Star Fox winged-chevron insignia on nose & wing decks
+    edges(put(fb, new THREE.CylinderGeometry(0.05, 0.8, 3.8, 4).rotateX(-Math.PI / 2).rotateZ(Math.PI / 4), white, [0, 0, -0.4], [], [1, 0.55, 1])); // the pointed wedge body
+    edges(put(fb, new THREE.BoxGeometry(1.0, 0.4, 0.7), white, [0, 0, 1.6]));
+    put(fb, new THREE.SphereGeometry(0.28, 14, 10), glassMat(), [0, 0.45, -0.35], [], [1, 0.7, 2.0]);
+    fin(fb, [[0, 0.2], [0.75, 0.75], [0.75, 1.0], [0, 1.15]], blue, [0, 0.35, 0.35]); // the blue tail fin
     const sfMark = decal(128, 128, (g) => {
       g.fillStyle = '#1d56d8';
       g.beginPath(); g.moveTo(64, 14); g.lineTo(106, 94); g.lineTo(64, 72); g.lineTo(22, 94); g.closePath(); g.fill();
       g.strokeStyle = '#ffd23f'; g.lineWidth = 6; g.stroke();
       g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(64, 34); g.lineTo(82, 74); g.lineTo(64, 62); g.lineTo(46, 74); g.closePath(); g.fill();
     });
-    put(m, new THREE.PlaneGeometry(0.46, 0.46), sfMark, [0, 0.28, -1.25], [-Math.PI / 2 + 0.14, 0, 0]);
+    put(fb, new THREE.PlaneGeometry(0.46, 0.46), sfMark, [0, 0.28, -1.25], [-Math.PI / 2 + 0.14, 0, 0]);
     const flame = new THREE.Group();
     for (const sx of [-1, 1]) {
-      const w = edges(put(m, panel([[0, -0.1], [1.7, 0.45], [1.7, 0.9], [0, 1.2]], 0.07), white, [sx * 0.55, 0, 0.1], [0, 0, -sx * 0.32], [sx, 1, 1])); // drooped wing
+      const w = edges(put(fb, panel([[0, -0.1], [1.7, 0.45], [1.7, 0.9], [0, 1.2]], 0.07), white, [sx * 0.55, 0, 0.1], [0, 0, -sx * 0.32], [sx, 1, 1])); // drooped wing
       put(w, new THREE.BoxGeometry(0.9, 0.09, 0.12), blue, [0.9, 0, 0.35], [0, -0.3, 0]);
       put(w, new THREE.PlaneGeometry(0.42, 0.42), sfMark, [0.78, 0.05, 0.72], [-Math.PI / 2, 0, 0]);
       edges(put(w, panel([[-0.25, 0.1], [0.15, -0.55], [0.95, -0.2], [1.05, 0.25], [0.6, 0.95], [-0.1, 1.0]], 0.07), blue, [1.68, 0, 0.35], [0, 0, Math.PI / 2 + 0.32])); // the blue tip blade, standing upright
-      edges(put(m, along(new THREE.CylinderGeometry(0.22, 0.24, 0.9, 12)), metal(0xc9ccd2), [sx * 0.42, -0.05, 1.35]));
-      exhaust(flame, [sx * 0.42, -0.05, 1.8], 0.2, 1.15, 0x5f9bff);
+      edges(put(fb, along(new THREE.CylinderGeometry(0.22, 0.24, 0.9, 12)), metal(0xc9ccd2), [sx * 0.42, -0.05, 1.35]));
+      exhaust(flame, [sx * 0.64, -0.02, 1.92], 0.17, 1.25, 0x5fd8ff);
     }
+    exhaust(flame, [0, 0.02, 1.84], 0.14, 1.05, 0x8cf0ff);
     m.add(flame);
     parts.flame = flame;
+
+    // Async upgrade to sculpted Blender PBR Arwing (.glb with Cycles-baked AO & articulated G-Diffuser wings)
+    loadGlb('./assets/models/arwing.glb').then((asset) => {
+      if (!asset) return;
+      const glb = asset.root.clone(true);
+      let paintClone = null;
+      glb.traverse((o) => {
+        if (!o.isMesh) return;
+        if (o.material?.name === 'PaintBody') {
+          if (!paintClone) {
+            paintClone = o.material.clone();
+            paintClone.userData.shared = false;
+            if (parts.registerBodyMat) parts.registerBodyMat(paintClone);
+          }
+          o.material = paintClone;
+        }
+      });
+      const lw = glb.getObjectByName('LeftWing');
+      const rw = glb.getObjectByName('RightWing');
+      if (lw && rw) parts.arwingWings = { lw, rw };
+      m.add(glb);
+      fb.visible = false;
+    });
   },
 
   dragon(m, c, parts, def) { // THE DRAGON (and, recoloured with antennae, the Dragonite skin) — procedural scale & vein textures
@@ -454,12 +480,19 @@ const BUILD_WING = {
 export function buildFlyer(id) {
   const def = flyerById(id);
   if (!def) throw new Error(`no flyer ${id}`);
-  const root = new THREE.Group(), model = new THREE.Group(), parts = {};
+  const root = new THREE.Group(), model = new THREE.Group();
+  const bodyListeners = [], pendingBodyMats = [];
+  const parts = {
+    registerBodyMat(mat) {
+      pendingBodyMats.push(mat);
+      for (const fn of bodyListeners) fn(mat);
+    },
+  };
   root.add(model);
   BUILD[def.skinOf ?? def.id](model, def.colors, parts, def);
   bakeShading(model);
   const wings = parts.wings ?? [];
-  let phase = 0, t = 0;
+  let phase = 0, t = 0, wingBoost = 0;
   // Per frame, in place: the flap (effort from speed + climb), prop spin + blur, flame boost flare, control deflections.
   function animate(dt, speed = 30, climb = 0, boosting = false, steerX = 0, steerY = 0) {
     t += dt;
@@ -488,11 +521,17 @@ export function buildFlyer(id) {
       const b = boosting ? 1.55 : 1;
       parts.flame.scale.set(boosting ? 1.2 : 1, boosting ? 1.2 : 1, b * (0.85 + 0.15 * Math.sin(t * 31) + 0.1 * Math.sin(t * 17)));
     }
+    if (parts.arwingWings) {
+      wingBoost += ((boosting ? 1 : 0) - wingBoost) * Math.min(1, dt * 7);
+      parts.arwingWings.lw.rotation.z = 0.14 * wingBoost - steerX * 0.12;
+      parts.arwingWings.rw.rotation.z = -0.14 * wingBoost - steerX * 0.12;
+    }
     if (parts.tail) {
       parts.tail.rotation.y = 0.12 * Math.sin(t * 1.7) - steerX * 0.22;
       parts.tail.rotation.x = steerY * 0.16;
     }
     if (parts.elev) parts.elev.rotation.x = -steerY * 0.24;
   }
-  return { root, model, def, wings, animate };
+  const onBodyMat = (fn) => { bodyListeners.push(fn); for (const mat of pendingBodyMats) fn(mat); };
+  return { root, model, def, wings, animate, onBodyMat };
 }
