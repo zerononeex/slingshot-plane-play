@@ -12,6 +12,7 @@ import { buildCritter, animateCritter, resetCritter } from './critters.js';
 import { neonify, edgeMat } from './neonlook.js';
 import { GUIDE } from './guiderings.js';
 import { merged, cyl, cone, box, ico } from './meshkit.js';
+import { loadGlb } from './glbloader.js';
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -287,16 +288,83 @@ export function createWorld(scene) {
   waterMesh.frustumCulled = false;
   scene.add(waterMesh);
 
+  // Stage 1 Plains procedural detail textures: seamless grass tufts & clover grain (tiled on terrain) & varnished deck planks.
+  const meadowTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f8fbf5'; g.fillRect(0, 0, 256, 256);
+    const r = rng(104729);
+    // Subtle seamless diagonal meadow grass weave (wrapped across edges for zero tile seams)
+    for (let i = 0; i < 320; i++) {
+      const x = r() * 256, y = r() * 256, h = 5 + r() * 8, lean = (r() - 0.5) * 4;
+      g.strokeStyle = r() < 0.55 ? 'rgba(138,186,118,0.22)' : 'rgba(255,255,235,0.26)';
+      g.lineWidth = 1.4;
+      for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
+        if (x + ox < -12 || x + ox > 268 || y + oy < -12 || y + oy > 268) continue;
+        g.beginPath(); g.moveTo(x + ox, y + oy); g.lineTo(x + ox + lean, y + oy - h); g.stroke();
+      }
+    }
+    // Delicate clover & sunlit daisy flecks
+    for (let i = 0; i < 28; i++) {
+      const x = r() * 256, y = r() * 256;
+      g.fillStyle = r() < 0.72 ? 'rgba(255,255,248,0.42)' : 'rgba(255,236,138,0.45)';
+      g.beginPath(); g.arc(x, y, 1.4, 0, Math.PI * 2); g.fill();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 2;
+    t.userData.shared = true;
+    return t;
+  })();
+  const plankTex = (() => {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#c88d52'; g.fillRect(0, 0, 128, 256);
+    for (let y = 0; y < 256; y += 32) {
+      g.fillStyle = y % 64 === 0 ? 'rgba(255,236,196,0.12)' : 'rgba(92,52,22,0.10)';
+      g.fillRect(0, y, 128, 30);
+      g.fillStyle = 'rgba(72,38,14,0.38)'; g.fillRect(0, y + 30, 128, 2);
+      // Warm wood grain lines
+      g.strokeStyle = 'rgba(110,64,26,0.16)'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(0, y + 10); g.bezierCurveTo(42, y + 6, 86, y + 16, 128, y + 12); g.stroke();
+      // Brass nail studs along plank edges
+      g.fillStyle = '#e8c468';
+      for (const nx of [12, 116]) { g.beginPath(); g.arc(nx, y + 15, 2.5, 0, Math.PI * 2); g.fill(); }
+    }
+    // Bright Mario Kart center launch chevron guideline!
+    g.fillStyle = 'rgba(255, 240, 180, 0.45)';
+    g.fillRect(58, 0, 12, 256);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(1, 3);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.userData.shared = true;
+    return t;
+  })();
+
   // Terrain chunks (indexed grid, rewritten in place on recycle).
   const xs = terrainXs(HALF);
   const ZS = 21; // rows along d (4 m apart)
   const groundMat = lam(0xffffff, { vertexColors: true });
+  const chunkUvs = new Float32Array(xs.length * ZS * 2);
+  {
+    let ui = 0;
+    for (let r = 0; r < ZS; r++) {
+      const v = (r / (ZS - 1)) * (L / 18);
+      for (let c = 0; c < xs.length; c++) {
+        chunkUvs[ui++] = xs[c] / 18;
+        chunkUvs[ui++] = v;
+      }
+    }
+  }
   const chunks = [];
   for (let i = 0; i < N; i++) {
     const count = xs.length * ZS;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(chunkUvs, 2));
     const up = new Float32Array(count * 3);
     for (let n = 1; n < up.length; n += 3) up[n] = 1; // flat shading derives real normals per face
     geo.setAttribute('normal', new THREE.BufferAttribute(up, 3));
@@ -448,6 +516,10 @@ export function createWorld(scene) {
 
   const colBody = inst(new THREE.CylinderGeometry(1, 1, 1, 8).translate(0, 0.5, 0), lam(0xffffff), 64, lapGroup);
   const colCap = inst(new THREE.IcosahedronGeometry(1, 0), lam(0xffffff), 64, lapGroup);
+  const plainsColTrunk = inst(trunkGeo, trunkMat, 40, lapGroup);
+  const plainsColCrown = inst(ballGeo, ballMat, 40, lapGroup);
+  plainsColTrunk.visible = plainsColCrown.visible = false;
+  for (const m of [plainsColTrunk, plainsColCrown]) for (let i = 0; i < 40; i++) m.setColorAt(i, _c.setRGB(1, 1, 1));
   const ringMesh = inst(new THREE.TorusGeometry(1, 0.12, 6, 18), phong(0xffd23f, { emissive: 0x8a6400, specular: 0xfff6cc, shininess: 80 }), 32, lapGroup);
   // v0.7: a soft inner glow edge on every ring / star ring (same matrices, additive).
   const ringGlow = inst(new THREE.TorusGeometry(0.88, 0.07, 4, 24), new THREE.MeshBasicMaterial({ color: 0xfff1a0, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), 32, lapGroup);
@@ -474,7 +546,10 @@ export function createWorld(scene) {
   function clearStageMeshes() {
     for (const o of stageMeshes) {
       lapGroup.remove(o);
-      o.traverse?.((m) => { m.geometry?.dispose(); m.material?.dispose?.(); });
+      o.traverse?.((m) => {
+        if (!m.geometry?.userData?.shared) m.geometry?.dispose();
+        if (!m.material?.userData?.shared) m.material?.dispose?.();
+      });
     }
     stageMeshes.length = 0;
     updraftCols.length = 0;
@@ -493,20 +568,33 @@ export function createWorld(scene) {
     const rockMat = lam(theme.rock);
     // Columns.
     for (let i = 0; i < 64; i++) { colBody.setMatrixAt(i, ZERO); colCap.setMatrixAt(i, ZERO); }
+    for (let i = 0; i < 40; i++) { plainsColTrunk.setMatrixAt(i, ZERO); plainsColCrown.setMatrixAt(i, ZERO); }
+    const plainsTreeReady = stage.id === 'plains' && plainsPack?.oak && plainsPack?.trunk;
+    let ptIdx = 0;
     terrain.columns.slice(0, 64).forEach((t, i) => {
       const look = COLUMN_LOOK[t.kind] ?? COLUMN_LOOK.pillar;
       const g = terrain.surfaceAt(t.x, t.d, -Infinity);
+      const cap = columnCap(t);
+      if (stage.id === 'plains' && t.kind === 'tree' && ptIdx < 40) {
+        const tint = 0.90 + ((i * 37) % 19) / 100;
+        setInst(plainsColTrunk, ptIdx, t.x, g - 0.5, t.d, t.r * 2.5, t.h + 0.5, t.r * 2.5, i * 0.9);
+        setInst(plainsColCrown, ptIdx, t.x, g + t.h + cap.y * 0.35, t.d, cap.r * 1.15, cap.y * 1.05, cap.r * 1.15, i * 1.3);
+        plainsColTrunk.setColorAt(ptIdx, _c.setRGB(tint, tint * 0.96, tint * 0.92));
+        plainsColCrown.setColorAt(ptIdx, _c.setRGB(tint, Math.min(1, tint + 0.04), tint * 0.94));
+        ptIdx++;
+        if (plainsTreeReady) return;
+      }
       setInst(colBody, i, t.x, g - 0.5, t.d, t.r, t.h + 0.5, t.r);
       const COURSE = { flags: 0xff4fa3, banners: 0xffd23f, scaffold: 0xffb020, palms: 0x3fae4a, buoys: 0xff7a1a, pylons: 0xff5d2e };
       colBody.setColorAt(i, _c.setHex(theme.neon ? theme.neon.feature : t.kind === 'lighthouse' && i % 2 ? 0xe8262c : t.kind === 'flag' ? (t.look === 'scaffold' ? 0xffb020 : 0xffffff) : look.body)); // v1.2: glowing neon posts
-      const cap = columnCap(t);
       setInst(colCap, i, t.x, g + t.h + cap.y * 0.4, t.d, cap.r, cap.y, cap.r);
       colCap.setColorAt(i, _c.setHex(theme.neon ? theme.neon.feature : t.kind === 'flag' ? COURSE[t.look] ?? look.cap : look.cap));
     });
-    colBody.instanceMatrix.needsUpdate = true;
-    colCap.instanceMatrix.needsUpdate = true;
-    if (colBody.instanceColor) colBody.instanceColor.needsUpdate = true;
-    if (colCap.instanceColor) colCap.instanceColor.needsUpdate = true;
+    plainsColTrunk.visible = plainsColCrown.visible = !!(plainsTreeReady && ptIdx > 0);
+    for (const m of [colBody, colCap, plainsColTrunk, plainsColCrown]) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
 
     // Cavern roofs (rock, ice, a lit building, a pyramid, a sea cave).
     for (const c of stage.caverns) {
@@ -640,13 +728,29 @@ export function createWorld(scene) {
     for (const b of terrain.bridges ?? []) {
       const mat = b.kind === 'cloud' ? lam(0xf7f9fd, { emissive: 0x7d8899 }) : b.kind === 'covered' ? lam(0x9a6a3a)
         : b.kind === 'snow' ? lam(0xf2f7ff, { emissive: 0x3a4a5a }) : b.kind === 'stone' ? lam(b.aqueduct ? 0xd9b46a : 0xa8a29a) : rockMat;
+      const bg = new THREE.Group();
+      const fb = new THREE.Group();
       const slab = new THREE.Mesh(new THREE.BoxGeometry(b.x1 - b.x0, b.y1 - b.y0, b.depth), mat);
       slab.position.set((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, -b.d);
-      keep(slab);
+      fb.add(slab);
       if (b.kind === 'covered') { // a little red roof on top
         const roof = new THREE.Mesh(new THREE.BoxGeometry(b.x1 - b.x0 + 1, 1, b.depth + 1), lam(0xc0392b));
         roof.position.set((b.x0 + b.x1) / 2, b.y1 + 0.5, -b.d);
-        keep(roof);
+        fb.add(roof);
+      }
+      bg.add(fb);
+      keep(bg);
+      if (b.kind === 'covered' && stage.id === 'plains') {
+        const bw = b.x1 - b.x0, bh = b.y1 - b.y0, bd = b.depth;
+        const bx = (b.x0 + b.x1) / 2, by = b.y0, bz = -b.d;
+        loadGlb('assets/models/p1_bridge.glb').then((glb) => {
+          if (!glb || !bg.parent) return;
+          const m = glb.root.clone(true);
+          m.position.set(bx, by, bz);
+          m.scale.set(bw / 60, bh / 3.5, bd / 10);
+          fb.visible = false;
+          bg.add(m);
+        }).catch(() => {});
       }
       if (b.arches) for (let x = b.x0 + 6; x < b.x1; x += 12) { // the river bridge's low arch piers (looks only, outside the lane)
         if (Math.abs(x) < 8) continue;
@@ -680,7 +784,21 @@ export function createWorld(scene) {
         const x = p.cx + side * (p.half + 2.5 + (i % 2) * 2), g0 = terrain.surfaceAt(x, d, -Infinity), y = new THREE.Group();
         const look = POCKET_LOOK[p.look] ?? p.look; // v1.6 Star Fox's pockets wear the classic looks —
         if (POCKET_LOOK[p.look] && (i % 2 || side > 0)) continue; // sparsely (three pockets on a mega-stage: the draw-call budget)
-        if (look === 'mushrooms') { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 4 + (i % 3), 7), lam(0xf2e6d0)); st.position.y = 2; y.add(st); const cap = new THREE.Mesh(new THREE.SphereGeometry(2.6, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2), lam(i % 2 ? 0xe8262c : 0xb04ad1)); cap.position.y = 4 + (i % 3); y.add(cap); const fly = new THREE.Mesh(new THREE.SphereGeometry(0.18, 5, 3), new THREE.MeshBasicMaterial({ color: 0xfff6a0 })); fly.position.set(-side * 2, 6, 3); y.add(fly); }
+        if (look === 'mushrooms') {
+          const fb = new THREE.Group();
+          const st = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 4 + (i % 3), 7), lam(0xf2e6d0)); st.position.y = 2; fb.add(st);
+          const cap = new THREE.Mesh(new THREE.SphereGeometry(2.6, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2), lam(i % 2 ? 0xe8262c : 0xb04ad1)); cap.position.y = 4 + (i % 3); fb.add(cap);
+          y.add(fb);
+          const fly = new THREE.Mesh(new THREE.SphereGeometry(0.18, 5, 3), new THREE.MeshBasicMaterial({ color: 0xfff6a0 })); fly.position.set(-side * 2, 6, 3); y.add(fly);
+          if (stage.id === 'plains') {
+            const sc = 0.9 + (i % 3) * 0.16, ry = (i * 1.3 + side) % 6.28;
+            loadGlb('assets/models/p1_mushroom.glb').then((glb) => {
+              if (!glb || !y.parent) return;
+              const m = glb.root.clone(true); m.scale.setScalar(sc); m.rotation.y = ry;
+              fb.visible = false; y.add(m);
+            }).catch(() => {});
+          }
+        }
         else if (look === 'garden') { const pl = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.2, 2.4), lam(0x8a5a35)); pl.position.y = 0.6; y.add(pl); const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(1.4, 0), lam(0x3fae4a)); bush.position.y = 2; y.add(bush); }
         else if (look === 'aurora') { const ice = new THREE.Mesh(new THREE.OctahedronGeometry(1.6, 0), lam(0xbfe6ff, { emissive: 0x2a6a8a })); ice.position.y = 1.6; y.add(ice); if (side > 0) { const rib = new THREE.Mesh(new THREE.PlaneGeometry(2 * p.half + 8, 5), new THREE.MeshBasicMaterial({ color: i % 2 ? 0x6fffb0 : 0xb08aff, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false })); rib.position.set(-side * (p.half + 3), 16, 0); rib.rotation.x = -0.4; y.add(rib); } }
         else if (look === 'oasis') { const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 6, 6), lam(0x9a7046)); tr.position.y = 3; y.add(tr); const fr = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 0), lam(0x3fae4a)); fr.scale.set(2.4, 0.6, 2.4); fr.position.y = 6.2; y.add(fr); }
@@ -688,7 +806,21 @@ export function createWorld(scene) {
         else if (look === 'nebula') { const n = new THREE.Mesh(new THREE.IcosahedronGeometry(3 + (i % 3), 1), new THREE.MeshBasicMaterial({ color: i % 2 ? 0xb04ad1 : 0x19c3c3, transparent: true, opacity: 0.25, depthWrite: false })); n.position.y = 8; y.add(n); }
         else if (look === 'stormEye') { const c = new THREE.Mesh(new THREE.IcosahedronGeometry(4, 1), lam(0x4b5466, { emissive: 0x141821 })); c.position.y = 10 + (i % 3) * 3; y.add(c); }
         // v1.0 SECOND POCKETS
-        else if (look === 'sunflowers') { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 5 + (i % 3), 6), lam(0x3f8a2a)); st.position.y = 2.6; y.add(st); const fl = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.3, 12), lam(0xffc61a)); fl.rotation.x = Math.PI / 2; fl.position.y = 5.4 + (i % 3); y.add(fl); const mid = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.35, 10), lam(0x5a3a1a)); mid.rotation.x = Math.PI / 2; mid.position.set(0, 5.4 + (i % 3), 0.05); y.add(mid); }
+        else if (look === 'sunflowers') {
+          const fb = new THREE.Group();
+          const st = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 5 + (i % 3), 6), lam(0x3f8a2a)); st.position.y = 2.6; fb.add(st);
+          const fl = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.3, 12), lam(0xffc61a)); fl.rotation.x = Math.PI / 2; fl.position.y = 5.4 + (i % 3); fb.add(fl);
+          const mid = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.35, 10), lam(0x5a3a1a)); mid.rotation.x = Math.PI / 2; mid.position.set(0, 5.4 + (i % 3), 0.05); fb.add(mid);
+          y.add(fb);
+          if (stage.id === 'plains') {
+            const sc = 0.92 + (i % 3) * 0.16, ry = -side * 0.42;
+            loadGlb('assets/models/p1_sunflower.glb').then((glb) => {
+              if (!glb || !y.parent) return;
+              const m = glb.root.clone(true); m.scale.setScalar(sc); m.rotation.y = ry;
+              fb.visible = false; y.add(m);
+            }).catch(() => {});
+          }
+        }
         else if (look === 'goldMine') { const beam = new THREE.Mesh(new THREE.BoxGeometry(0.6, 7, 0.6), lam(0x7a5230)); beam.position.y = 3.5; y.add(beam); const top = new THREE.Mesh(new THREE.BoxGeometry(4, 0.6, 0.6), lam(0x7a5230)); top.position.set(-side * 2, 7, 0); y.add(top); if (i % 2) { const nug = new THREE.Mesh(new THREE.DodecahedronGeometry(0.7, 0), lam(0xffc61a, { emissive: 0x6a4a00 })); nug.position.set(-side * 1.5, 0.6, 1); y.add(nug); } const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.3, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffd27a })); lamp.position.set(-side * 1.2, 6.4, 0); y.add(lamp); }
         else if (look === 'neon') { const sign = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.4, 4), new THREE.MeshBasicMaterial({ color: [0xff3fd0, 0x3fe0ff, 0xffe14d][i % 3] })); sign.position.y = 5 + (i % 2) * 3; y.add(sign); const wall = new THREE.Mesh(new THREE.BoxGeometry(2, 12, 6), lam(0x2a2f45)); wall.position.set(side * 1.6, 6, 0); y.add(wall); }
         else if (look === 'glacier') { const sp = new THREE.Mesh(new THREE.ConeGeometry(1.4, 7 + (i % 3) * 2, 5), lam(0xd8f6ff, { emissive: 0x1a4a6a })); sp.position.y = 3.5 + (i % 3); y.add(sp); }
@@ -1538,6 +1670,81 @@ export function createWorld(scene) {
   let fogPulse = 0;
   function fogIn(seconds = 2) { fogPulse = seconds; }
 
+  // Stage 1 Plains Blender PBR instanced scenery pack (zero extra draw calls; cleanly restored on other stages).
+  const origArmGeo = arms[0].geometry;
+  let plainsPack = null, plainsPackLoading = false;
+  function firstMeshOf(glb) {
+    let found = null;
+    glb?.root?.traverse((o) => { if (!found && o.isMesh) found = o; });
+    if (!found) return null;
+    const mat = found.material.clone();
+    mat.color.setHex(0xffffff); // preserve full baked vibrancy + let per-instance tinting shine
+    mat.userData.shared = true;
+    return { geo: found.geometry, mat };
+  }
+  function applyPlainsPack(on) {
+    groundMat.map = on ? meadowTex : null;
+    groundMat.needsUpdate = true;
+    wood.map = on ? plankTex : null;
+    wood.color.setHex(theme?.space ? 0x8e96a3 : on ? 0xffffff : 0xb07a45);
+    wood.needsUpdate = true;
+    if (on && !plainsPack && !plainsPackLoading) {
+      plainsPackLoading = true;
+      Promise.all([
+        loadGlb('assets/models/p1_oak.glb'),
+        loadGlb('assets/models/p1_pine.glb'),
+        loadGlb('assets/models/p1_trunk.glb'),
+        loadGlb('assets/models/p1_rock.glb'),
+        loadGlb('assets/models/p1_shrub.glb'),
+        loadGlb('assets/models/p1_flowers.glb'),
+        loadGlb('assets/models/p1_fork_arm.glb'),
+      ]).then(([oak, pine, trunk, rock, shrub, flowers, fork]) => {
+        plainsPack = {
+          oak: firstMeshOf(oak),
+          pine: firstMeshOf(pine),
+          trunk: firstMeshOf(trunk),
+          rock: firstMeshOf(rock),
+          shrub: firstMeshOf(shrub),
+          flowers: firstMeshOf(flowers),
+          fork: firstMeshOf(fork),
+        };
+        if (stage?.id === 'plains') applyPlainsPack(true);
+      }).catch(() => {});
+    }
+    const use = on && plainsPack;
+    balls.geometry = use && plainsPack.oak ? plainsPack.oak.geo : ballGeo;
+    balls.material = use && plainsPack.oak ? plainsPack.oak.mat : ballMat;
+    cones.geometry = use && plainsPack.pine ? plainsPack.pine.geo : coneGeo;
+    cones.material = use && plainsPack.pine ? plainsPack.pine.mat : coneMat;
+    trunks.geometry = use && plainsPack.trunk ? plainsPack.trunk.geo : trunkGeo;
+    trunks.material = use && plainsPack.trunk ? plainsPack.trunk.mat : trunkMat;
+    rocks.geometry = use && plainsPack.rock ? plainsPack.rock.geo : rockGeo;
+    rocks.material = use && plainsPack.rock ? plainsPack.rock.mat : rockMatSmall;
+    accentA.geometry = use && plainsPack.shrub ? plainsPack.shrub.geo : PROP_GEO[accentCfg.a];
+    accentA.material = use && plainsPack.shrub ? plainsPack.shrub.mat : accentMatA;
+    accentB.geometry = use && plainsPack.flowers ? plainsPack.flowers.geo : PROP_GEO[accentCfg.b];
+    accentB.material = use && plainsPack.flowers ? plainsPack.flowers.mat : accentMatB;
+    for (const a of arms) {
+      a.geometry = use && plainsPack.fork ? plainsPack.fork.geo : origArmGeo;
+      a.material = use && plainsPack.fork ? plainsPack.fork.mat : darkWood;
+    }
+    const useTrees = !!(use && plainsPack.oak && plainsPack.trunk);
+    if (useTrees) {
+      plainsColTrunk.geometry = plainsPack.trunk.geo;
+      plainsColTrunk.material = plainsPack.trunk.mat;
+      plainsColCrown.geometry = plainsPack.oak.geo;
+      plainsColCrown.material = plainsPack.oak.mat;
+      if (terrain?.columns) {
+        terrain.columns.slice(0, 64).forEach((t, i) => {
+          if (t.kind === 'tree') { colBody.setMatrixAt(i, ZERO); colCap.setMatrixAt(i, ZERO); }
+        });
+        colBody.instanceMatrix.needsUpdate = true;
+        colCap.instanceMatrix.needsUpdate = true;
+      }
+    }
+    plainsColTrunk.visible = plainsColCrown.visible = useTrees;
+  }
+
   // Switch stage: theme + static meshes (never per frame).
   function setStage(newStage, newTerrain) {
     stage = newStage;
@@ -1573,6 +1780,7 @@ export function createWorld(scene) {
     wood.color.setHex(theme.space ? 0x8e96a3 : 0xb07a45);
     darkWood.color.setHex(theme.space ? 0xc9d0da : 0x7d5230);
     bandMat.emissive.setHex(theme.space ? 0x335577 : 0x000000);
+    applyPlainsPack(stage.id === 'plains');
     clouds.geometry = theme.space ? spaceCloudGeo : puffyCloudGeo;
     cloudMat.flatShading = !!theme.space; cloudMat.needsUpdate = true;
     cloudMat.color.setHex(theme.space ? 0x7a7d86 : theme.lava ? theme.lava.ash : 0xffffff);   // space: floating rock islets; v1.3 volcano: ash

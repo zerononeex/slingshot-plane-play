@@ -132,33 +132,69 @@ const exhaust = (parent, pos, r, len, color) => put(parent, along(new THREE.Cone
 
 // ───────────────────────── the flyers ─────────────────────────
 const BUILD = {
-  glider(m, c, parts) { // Mario Kart-style plane glider over a little go-kart
+  glider(m, c, parts) { // Mario Kart-style plane glider over a little go-kart (Blender PBR hero + procedural fallback)
+    const fb = new THREE.Group();
+    m.add(fb);
     const red = painted(c.body), white = painted(c.trim), dark = metal(c.dark), skin = lam(0xffd2a8);
     for (const sx of [-1, 1]) { // the striped glider wing, a gentle dihedral
-      const w = edges(put(m, panel([[0, -0.7], [2.5, -0.35], [2.6, 0.15], [0, 0.5]], 0.08), red, [0, 1.6, 0], [0, 0, sx * 0.1], [sx, 1, 1]));
+      const w = edges(put(fb, panel([[0, -0.7], [2.5, -0.35], [2.6, 0.15], [0, 0.5]], 0.08), red, [0, 1.6, 0], [0, 0, sx * 0.1], [sx, 1, 1]));
       for (const x of [0.9, 1.9]) put(w, new THREE.BoxGeometry(0.32, 0.1, x < 1 ? 1.05 : 0.8), white, [x, 0, x < 1 ? -0.07 : -0.1]);
-      put(m, new THREE.CylinderGeometry(0.035, 0.035, 1.25, 6), dark, [sx * 0.45, 0.95, 0.05], [0, 0, sx * 0.3]); // struts down to the kart
+      put(fb, new THREE.CylinderGeometry(0.035, 0.035, 1.25, 6), dark, [sx * 0.45, 0.95, 0.05], [0, 0, sx * 0.3]); // struts down to the kart
     }
     const checker = decal(128, 64, (g) => { for (let y = 0; y < 2; y++) for (let x = 0; x < 8; x++) { g.fillStyle = (x + y) % 2 ? '#ffffff' : '#182236'; g.fillRect(x * 16, y * 32, 16, 32); } });
-    put(m, new THREE.PlaneGeometry(1.1, 0.36), checker, [0, 1.66, -0.1], [-Math.PI / 2, 0, 0]);
-    edges(put(m, along(new THREE.CylinderGeometry(0.2, 0.14, 2.6, 10)), red, [0, 1.75, 0.5])); // the little fuselage
-    put(m, new THREE.BoxGeometry(0.42, 0.06, 1.5), white, [0, 1.95, 0.4]);
-    parts.prop = propeller(m, [0, 1.75, -0.85], 0.55, white, red);
-    parts.elev = edges(put(m, panel([[0, 0], [0.9, 0.25], [0.9, 0.5], [0, 0.55], [-0.9, 0.5], [-0.9, 0.25]], 0.05), white, [0, 1.75, 1.45])); // tailplane
-    fin(m, [[0, 0], [0.7, 0.3], [0.7, 0.5], [0, 0.6]], red, [0, 1.75, 1.35]);
+    put(fb, new THREE.PlaneGeometry(1.1, 0.36), checker, [0, 1.66, -0.1], [-Math.PI / 2, 0, 0]);
+    edges(put(fb, along(new THREE.CylinderGeometry(0.2, 0.14, 2.6, 10)), red, [0, 1.75, 0.5])); // the little fuselage
+    put(fb, new THREE.BoxGeometry(0.42, 0.06, 1.5), white, [0, 1.95, 0.4]);
+    parts.prop = propeller(fb, [0, 1.75, -0.85], 0.55, white, red);
+    parts.elev = edges(put(fb, panel([[0, 0], [0.9, 0.25], [0.9, 0.5], [0, 0.55], [-0.9, 0.5], [-0.9, 0.25]], 0.05), white, [0, 1.75, 1.45])); // tailplane
+    fin(fb, [[0, 0], [0.7, 0.3], [0.7, 0.5], [0, 0.6]], red, [0, 1.75, 1.35]);
     // the go-kart + its driver + twin exhaust pipes
-    edges(put(m, new THREE.BoxGeometry(1.1, 0.32, 1.9), red, [0, 0, 0.1]));
-    put(m, new THREE.BoxGeometry(1.2, 0.14, 0.25), white, [0, -0.05, -0.92]); // bumper
-    put(m, new THREE.BoxGeometry(0.6, 0.45, 0.2), dark, [0, 0.35, 0.55]); // seat back
+    edges(put(fb, new THREE.BoxGeometry(1.1, 0.32, 1.9), red, [0, 0, 0.1]));
+    put(fb, new THREE.BoxGeometry(1.2, 0.14, 0.25), white, [0, -0.05, -0.92]); // bumper
+    put(fb, new THREE.BoxGeometry(0.6, 0.45, 0.2), dark, [0, 0.35, 0.55]); // seat back
     for (const sx of [-1, 1]) {
-      put(m, along(new THREE.CylinderGeometry(0.06, 0.08, 0.5, 8)), metal(0xc8d2de), [sx * 0.34, 0.24, 1.15], [0.25, 0, 0]);
-      for (const z of [-0.6, 0.75]) put(m, new THREE.CylinderGeometry(0.26, 0.26, 0.24, 14).rotateZ(Math.PI / 2), dark, [sx * 0.66, -0.12, z]);
+      put(fb, along(new THREE.CylinderGeometry(0.06, 0.08, 0.5, 8)), metal(0xc8d2de), [sx * 0.34, 0.24, 1.15], [0.25, 0, 0]);
+      for (const z of [-0.6, 0.75]) put(fb, new THREE.CylinderGeometry(0.26, 0.26, 0.24, 14).rotateZ(Math.PI / 2), dark, [sx * 0.66, -0.12, z]);
     }
-    put(m, new THREE.SphereGeometry(0.24, 12, 10), skin, [0, 0.58, 0.3]); // driver
-    put(m, new THREE.SphereGeometry(0.26, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), red, [0, 0.64, 0.3]); // red cap
-    put(m, new THREE.BoxGeometry(0.3, 0.04, 0.18), red, [0, 0.64, 0.06]); // cap brim
-    put(m, new THREE.BoxGeometry(0.3, 0.16, 0.24), lam(0x2f6fe8), [0, 0.28, 0.3]); // blue overalls
-    put(m, new THREE.TorusGeometry(0.16, 0.03, 6, 14), dark, [0, 0.35, -0.12], [-0.6, 0, 0]); // steering wheel
+    put(fb, new THREE.SphereGeometry(0.24, 12, 10), skin, [0, 0.58, 0.3]); // driver
+    put(fb, new THREE.SphereGeometry(0.26, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), red, [0, 0.64, 0.3]); // red cap
+    put(fb, new THREE.BoxGeometry(0.3, 0.04, 0.18), red, [0, 0.64, 0.06]); // cap brim
+    put(fb, new THREE.BoxGeometry(0.3, 0.16, 0.24), lam(0x2f6fe8), [0, 0.28, 0.3]); // blue overalls
+    put(fb, new THREE.TorusGeometry(0.16, 0.03, 6, 14), dark, [0, 0.35, -0.12], [-0.6, 0, 0]); // steering wheel
+
+    loadGlb('assets/models/plane_glider.glb').then((glb) => {
+      if (!glb) return;
+      const root = glb.root.clone(true);
+      const cloned = new Map();
+      root.traverse((o) => {
+        if (!o.isMesh || !o.material) return;
+        if (o.material.name === 'PaintBody') {
+          if (!cloned.has(o.material)) {
+            const cm = o.material.clone();
+            cm.color.setHex(c.body);
+            cloned.set(o.material, cm);
+            parts.registerBodyMat(cm);
+          }
+          o.material = cloned.get(o.material);
+        }
+      });
+      const propNode = root.getObjectByName('Propeller');
+      if (propNode) {
+        const bladesGroup = new THREE.Group();
+        for (const ch of [...propNode.children]) if (ch.name.startsWith('GBlade')) bladesGroup.add(ch);
+        propNode.add(bladesGroup);
+        const blurMat = new THREE.MeshBasicMaterial({ map: propBlurTexture(), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+        const blur = new THREE.Mesh(new THREE.CircleGeometry(0.62, 24), blurMat);
+        blur.position.z = -0.02;
+        propNode.add(blur);
+        propNode.userData = { blades: bladesGroup, blurMat, blur };
+        parts.prop = propNode;
+      }
+      const elevNode = root.getObjectByName('Elevator');
+      if (elevNode) parts.elev = elevNode;
+      fb.visible = false;
+      m.add(root);
+    }).catch(() => {});
   },
 
   tornado(m, c, parts) { // Sonic's red biplane

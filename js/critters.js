@@ -2,6 +2,9 @@
 // Built once per stage switch; a set-piece only rewrites transforms (no allocation per frame).
 // Every character ends up fine: parachutes open, birds fly on, penguins slide away honking.
 import * as THREE from 'three';
+import { loadGlb } from './glbloader.js';
+
+const saveInit = (root) => root.traverse((o) => { o.userData.init = { p: o.position.clone(), r: o.rotation.clone(), s: o.scale.clone(), v: o.visible }; });
 
 const lam = (color, extra) => new THREE.MeshLambertMaterial({ color, flatShading: true, ...extra });
 const MATS = new Map();
@@ -68,39 +71,100 @@ export function buildCritter(type) {
   const g = new THREE.Group();
   const parts = {};
   switch (type) {
-    case 'goose': case 'highGoose': g.add(parts.body = bird(0xf4f4f4, 0xdedede)); break;
+    case 'goose': case 'highGoose': {
+      const fb = bird(0xf4f4f4, 0xdedede);
+      g.add(parts.body = fb);
+      loadGlb('assets/models/p1_goose.glb').then((glb) => {
+        if (!glb) return;
+        const root = glb.root.clone(true);
+        const wl = root.getObjectByName('Wing_L'), wr = root.getObjectByName('Wing_R');
+        if (wl && wr) root.userData.wings = [wl, wr];
+        g.remove(fb);
+        parts.body = root;
+        saveInit(root);
+        g.add(root);
+      }).catch(() => {});
+      break;
+    }
     case 'vulture': g.add(parts.body = bird(0x3b2a22, 0x2a1d17, 0xe8c48a, 1.2)); break;
     case 'snowyOwl': g.add(parts.body = bird(0xffffff, 0xeef4fb, 0x333333, 1)); break;
     case 'hotAirBalloon': case 'weatherBalloon': case 'beachBalloon': {
       const big = type !== 'beachBalloon';
-      parts.bag = ball(big ? 2.4 : 1.6, type === 'weatherBalloon' ? 0xf4f4f4 : type === 'beachBalloon' ? 0x19c3c3 : 0xff5d5d, 0, 0.8, 0, 1, 1.15, 1);
-      g.add(parts.bag);
-      if (big) { parts.stripe = ball(2.45, 0xffd23f, 0, 0.8, 0, 1, 0.35, 1); g.add(parts.stripe); }
+      const fbBag = ball(big ? 2.4 : 1.6, type === 'weatherBalloon' ? 0xf4f4f4 : type === 'beachBalloon' ? 0x19c3c3 : 0xff5d5d, 0, 0.8, 0, 1, 1.15, 1);
+      parts.bag = fbBag;
+      g.add(fbBag);
+      const fbStripe = big ? ball(2.45, 0xffd23f, 0, 0.8, 0, 1, 0.35, 1) : null;
+      if (fbStripe) { parts.stripe = fbStripe; g.add(fbStripe); }
       parts.rider = new THREE.Group();
       parts.rider.add(type === 'weatherBalloon' ? box(0.6, 0.5, 0.6, 0x8a94a6, 0, 0, 0) : type === 'beachBalloon' ? box(0.5, 0.4, 0.5, 0xffd23f, 0, 0, 0) : person(0x7a4ad1));
       parts.rider.add(parts.chute = chute(type === 'weatherBalloon' ? 0xff8a3d : 0x3ccf5a));
       parts.rider.position.y = big ? -2.4 : -2;
-      if (type === 'hotAirBalloon') parts.rider.add(box(1, 0.6, 1, 0x8a5a35, 0, -0.6, 0)); // the basket
+      const fbBasket = type === 'hotAirBalloon' ? box(1, 0.6, 1, 0x8a5a35, 0, -0.6, 0) : null;
+      if (fbBasket) parts.rider.add(fbBasket);
       g.add(parts.rider);
+      if (type === 'hotAirBalloon') {
+        loadGlb('assets/models/p1_balloon.glb').then((glb) => {
+          if (!glb) return;
+          const root = glb.root.clone(true);
+          const bag = root.getObjectByName('BalloonBag'), basket = root.getObjectByName('BalloonBasket');
+          if (!bag) return;
+          g.remove(fbBag);
+          if (fbStripe) { g.remove(fbStripe); parts.stripe = null; }
+          bag.position.set(0, 0.8, 0);
+          saveInit(bag);
+          parts.bag = bag;
+          g.add(bag);
+          if (basket && fbBasket) {
+            parts.rider.remove(fbBasket);
+            basket.position.set(0, 0, 0);
+            saveInit(basket);
+            parts.rider.add(basket);
+          }
+        }).catch(() => {});
+      }
       break;
     }
     case 'scarecrow': case 'snowman': {
       const snow = type === 'snowman';
-      g.add(parts.body = snow ? ball(0.9, 0xffffff, 0, -0.6, 0) : box(0.9, 1.2, 0.4, 0x8a5a35, 0, -0.3, 0));
-      if (!snow) g.add(box(2.2, 0.15, 0.15, 0x6b4423, 0, 0, 0));
-      parts.head = snow ? ball(0.6, 0xffffff, 0, 0.55, 0) : ball(0.55, 0xff8a1f, 0, 0.6, 0);
+      const fbBody = snow ? ball(0.9, 0xffffff, 0, -0.6, 0) : box(0.9, 1.2, 0.4, 0x8a5a35, 0, -0.3, 0);
+      g.add(parts.body = fbBody);
+      const fbArms = !snow ? box(2.2, 0.15, 0.15, 0x6b4423, 0, 0, 0) : null;
+      if (fbArms) g.add(fbArms);
+      const fbHead = snow ? ball(0.6, 0xffffff, 0, 0.55, 0) : ball(0.55, 0xff8a1f, 0, 0.6, 0);
+      parts.head = fbHead;
       if (snow) { parts.head.add(cone(0.1, 0.5, 0xff8a1f, 0, 0, -0.6).rotateX(-Math.PI / 2)); g.add(parts.scarf = box(1.1, 0.2, 0.9, 0xe8262c, 0, 0.05, 0)); }
       else parts.head.add(cone(0.6, 0.6, 0xd9b77a, 0, 0.55, 0));
-      g.add(parts.head);
+      g.add(fbHead);
+      if (!snow) {
+        loadGlb('assets/models/p1_scarecrow.glb').then((glb) => {
+          if (!glb) return;
+          const root = glb.root.clone(true);
+          const b = root.getObjectByName('ScarecrowBody'), h = root.getObjectByName('ScarecrowHead');
+          if (!b || !h) return;
+          g.remove(fbBody); if (fbArms) g.remove(fbArms); g.remove(fbHead);
+          saveInit(b); saveInit(h);
+          parts.body = b; parts.head = h;
+          g.add(b, h);
+        }).catch(() => {});
+      }
       break;
     }
     case 'kite': {
-      parts.body = new THREE.Group();
+      const fb = new THREE.Group();
       const k = new THREE.Mesh(new THREE.OctahedronGeometry(1.2, 0), lam(0xff4fa3));
       k.scale.set(1, 1.4, 0.15);
-      parts.body.add(k);
-      parts.body.add(box(0.04, 3, 0.04, 0xffffff, 0, -2.4, 0));
-      g.add(parts.body);
+      fb.add(k);
+      fb.add(box(0.04, 3, 0.04, 0xffffff, 0, -2.4, 0));
+      parts.body = fb;
+      g.add(fb);
+      loadGlb('assets/models/p1_kite.glb').then((glb) => {
+        if (!glb) return;
+        const root = glb.root.clone(true);
+        g.remove(fb);
+        saveInit(root);
+        parts.body = root;
+        g.add(root);
+      }).catch(() => {});
       break;
     }
     case 'hangGlider': case 'parasail': case 'skydiver': case 'astronaut': {

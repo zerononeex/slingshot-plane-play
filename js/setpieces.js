@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { neonify } from './neonlook.js';
 import { starFoxLandmark } from './sflandmarks.js';
 import { starWarsLandmark } from './swlandmarks.js';
+import { loadGlb } from './glbloader.js';
 
 const lam = (color, extra) => new THREE.MeshLambertMaterial({ color, flatShading: true, ...extra });
 const basic = (color, extra) => new THREE.MeshBasicMaterial({ color, ...extra });
@@ -25,12 +26,41 @@ function bannerTexture(text) {
 }
 
 // The landmark looks: a few primitives each, scaled per zone.
-function landmark(look, k) {
+function landmark(look, k, onSpin = null) {
   const g = new THREE.Group();
   const add = (geo, mat, x, y, z = 0, s = null) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (s) m.scale.set(...s); g.add(m); return m; };
   switch (look) {
-    case 'windmill': { add(new THREE.CylinderGeometry(1.6, 2.6, 12, 8), lam(0xe8dcc0), 0, 6); add(new THREE.ConeGeometry(2.4, 3, 8), lam(0xb0402a), 0, 13.5); const hub = add(new THREE.BoxGeometry(0.6, 0.6, 0.6), lam(0x5a3a22), 0, 11, 2.2); hub.userData.spin = true; for (let i = 0; i < 4; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.7, 7, 0.15), lam(0xf4efe4)); b.position.y = 3.5; const arm = new THREE.Group(); arm.rotation.z = (i * Math.PI) / 2; arm.add(b); hub.add(arm); } break; }
-    case 'barn': add(new THREE.BoxGeometry(8, 6, 10), lam(0xc0392b), 0, 3); add(new THREE.CylinderGeometry(0.1, 5.8, 3.4, 4, 1), lam(0x6b2a20), 0, 7.7, 0, [1, 1, 1.25]); add(new THREE.CylinderGeometry(1.4, 1.4, 9, 10), lam(0xdfe6ee), 6, 4.5); break;
+    case 'windmill': {
+      const fb = new THREE.Group(); g.add(fb);
+      const addFb = (geo, mat, x, y, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); fb.add(m); return m; };
+      addFb(new THREE.CylinderGeometry(1.6, 2.6, 12, 8), lam(0xe8dcc0), 0, 6);
+      addFb(new THREE.ConeGeometry(2.4, 3, 8), lam(0xb0402a), 0, 13.5);
+      const hub = addFb(new THREE.BoxGeometry(0.6, 0.6, 0.6), lam(0x5a3a22), 0, 11, 2.2);
+      hub.userData.spin = true;
+      for (let i = 0; i < 4; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.7, 7, 0.15), lam(0xf4efe4)); b.position.y = 3.5; const arm = new THREE.Group(); arm.rotation.z = (i * Math.PI) / 2; arm.add(b); hub.add(arm); }
+      loadGlb('assets/models/p1_windmill.glb').then((glb) => {
+        if (!glb) return;
+        const root = glb.root.clone(true);
+        const blades = root.getObjectByName('WindmillBlades');
+        if (blades) { blades.userData.spin = true; if (onSpin) onSpin(blades); }
+        fb.visible = false;
+        g.add(root);
+      }).catch(() => {});
+      break;
+    }
+    case 'barn': {
+      const fb = new THREE.Group(); g.add(fb);
+      const addFb = (geo, mat, x, y, z = 0, s = null) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (s) m.scale.set(...s); fb.add(m); return m; };
+      addFb(new THREE.BoxGeometry(8, 6, 10), lam(0xc0392b), 0, 3);
+      addFb(new THREE.CylinderGeometry(0.1, 5.8, 3.4, 4, 1), lam(0x6b2a20), 0, 7.7, 0, [1, 1, 1.25]);
+      addFb(new THREE.CylinderGeometry(1.4, 1.4, 9, 10), lam(0xdfe6ee), 6, 4.5);
+      loadGlb('assets/models/p1_barn.glb').then((glb) => {
+        if (!glb) return;
+        fb.visible = false;
+        g.add(glb.root.clone(true));
+      }).catch(() => {});
+      break;
+    }
     case 'balloonCluster': for (let i = 0; i < 5; i++) add(new THREE.SphereGeometry(2.2, 10, 8), lam([0xff4fa3, 0xffd23f, 0x3fc5ff, 0x5fe06a, 0xb06aff][i]), (i - 2) * 3, 16 + (i % 2) * 4); add(new THREE.BoxGeometry(2, 1.4, 2), lam(0x8a5a35), 0, 10); break;
     case 'spire': add(new THREE.ConeGeometry(4, 30, 6), lam(0xb0603a), 0, 15); add(new THREE.ConeGeometry(2.6, 14, 6), lam(0x8d4a2a), 4, 7); break;
     case 'waterfall': add(new THREE.BoxGeometry(10, 26, 6), lam(0x9a5a3a), 0, 13); add(new THREE.PlaneGeometry(4, 24), basic(0x8fd8ff, { transparent: true, opacity: 0.8, side: THREE.DoubleSide }), 0, 12, 3.1); add(new THREE.CircleGeometry(4, 12).rotateX(-Math.PI / 2), basic(0xbfeaff), 0, 0.3, 5); break;
@@ -206,13 +236,15 @@ export function createSetPiecesView(scene) {
   const hoopMat = basic(0xfff2a8, { transparent: true, opacity: 0.85 });
   const poleMat = lam(0xdfe6ee), poleGeo = new THREE.CylinderGeometry(0.5, 0.6, 1, 8);
   let items = [];      // { g, d }
+  let buildGen = 0;
   const spinners = [];
   return {
     // pieces = setPiecesFor(world); floor(x, d) = the floor height there; neon = the theme's neon
     // colours in a neon world (v1.2: dark faces + neon edges), else null.
     build(pieces, floor, neon = null) {
-      for (const it of items) { root.remove(it.g); it.g.traverse((o) => { if (o.material?.map) o.material.map.dispose(); }); }
+      for (const it of items) { root.remove(it.g); it.g.traverse((o) => { if (o.material?.map && !o.material.map.userData?.shared) o.material.map.dispose(); }); }
       items = []; spinners.length = 0;
+      const gen = (buildGen += 1);
       for (const p of pieces ?? []) {
         const g = new THREE.Group();
         if (p.kind === 'hoops') {
@@ -224,7 +256,7 @@ export function createSetPiecesView(scene) {
           flag.position.set(0, top + 3, -p.d);
           g.add(flag);
         } else if (p.kind === 'landmark') {
-          const m = landmark(p.look, p.scale ?? 1);
+          const m = landmark(p.look, p.scale ?? 1, (sp) => { if (gen === buildGen) spinners.push(sp); });
           m.position.set(p.x, floor(p.x, p.d), -p.d);
           m.rotation.y = p.x < 0 ? 0.5 : -0.5;
           m.traverse((o) => { if (o.userData.spin) spinners.push(o); });
