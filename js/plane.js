@@ -519,29 +519,103 @@ export function buildPlane(tune) {
   // Each stage flies its own plane: colours, wing size, floats.
   let defaultBody = tune.bodyColor, defaultStripe = [0x3fc5ff, 0xffffff], planeName = 'Wooden Trainer', planeNum = '01';
   const _paintTmp = new THREE.Color(), _paintHsl = { h: 0, s: 0, l: 0 };
-  function syncTrainerLook() {
-    if (!trainerGlb) return;
-    const on = !baseFlyer && planeName === 'Wooden Trainer';
-    trainerGlb.visible = on;
+  const NATIVE_GLBS = {
+    'Wooden Trainer': 'assets/models/wooden_trainer.glb',
+    'Canyon Cruiser': 'assets/models/plane_canyon.glb',
+    'City Hopper': 'assets/models/plane_city.glb',
+    'Snow Owl': 'assets/models/plane_snow.glb',
+    'Dune Hawk': 'assets/models/plane_desert.glb',
+    'Sea Falcon': 'assets/models/plane_ocean.glb',
+    Starship: 'assets/models/plane_space.glb',
+    Barnstormer: 'assets/models/plane_barnstormer.glb',
+    'Sky Dart': 'assets/models/plane_jetstream.glb',
+    'Magma Hawk': 'assets/models/plane_volcano.glb',
+    'Canopy Cruiser': 'assets/models/plane_jungle.glb',
+    Zephyr: 'assets/models/plane_skyislands.glb',
+    'Void Runner': 'assets/models/plane_neonvoid.glb',
+    'Sky Knight': 'assets/models/plane_dragonwar.glb',
+    Starhound: 'assets/models/plane_starfox.glb',
+    'Star Kestrel': 'assets/models/plane_starwars.glb',
+  };
+  const nativeCache = new Map();
+  const nativeLoading = new Set();
+  let activeNative = null;
+
+  function ensureNativeGlb(name) {
+    const url = NATIVE_GLBS[name];
+    if (!url || nativeCache.has(name) || nativeLoading.has(name)) return;
+    nativeLoading.add(name);
+    loadGlb(url).then((glb) => {
+      if (!glb) return;
+      const root = glb.root.clone(true);
+      const clonedMats = new Map();
+      const ownMat = (mat) => {
+        if (!clonedMats.has(mat)) { const cm = mat.clone(); cm.userData.shared = false; clonedMats.set(mat, cm); }
+        return clonedMats.get(mat);
+      };
+      const entry = {
+        name, root, lw: null, rw: null, tail: null, la: null, ra: null, elev: null, prop: null,
+        propBlades: [], paintBody: [], wingPaint: [], accentPaint: [], cowlPaint: [],
+      };
+      root.traverse((o) => {
+        if (!o.isMesh || !o.material) return;
+        const nm = o.material.name || '';
+        if (nm === 'PaintBody' || nm === 'WingPaint' || nm === 'AccentPaint' || nm === 'EngineCowl') {
+          const m = ownMat(o.material);
+          o.material = m;
+          if (nm === 'PaintBody' && !entry.paintBody.includes(m)) entry.paintBody.push(m);
+          if (nm === 'WingPaint' && !entry.wingPaint.includes(m)) entry.wingPaint.push(m);
+          if (nm === 'AccentPaint' && !entry.accentPaint.includes(m)) entry.accentPaint.push(m);
+          if (nm === 'EngineCowl' && !entry.cowlPaint.includes(m)) entry.cowlPaint.push(m);
+        }
+        if (o.name.startsWith('PropBlade') || o.name.startsWith('PropTip')) entry.propBlades.push(o);
+      });
+      entry.lw = root.getObjectByName('LeftWing') ?? new THREE.Object3D();
+      entry.rw = root.getObjectByName('RightWing') ?? new THREE.Object3D();
+      entry.tail = root.getObjectByName('Tail') ?? new THREE.Object3D();
+      entry.la = root.getObjectByName('LeftWing_Aileron');
+      entry.ra = root.getObjectByName('RightWing_Aileron');
+      entry.elev = root.getObjectByName('Elevator');
+      entry.prop = root.getObjectByName('Propeller');
+      root.visible = false;
+      airframe.add(root);
+      nativeCache.set(name, entry);
+      syncNativeLook();
+    }).catch(() => {});
+  }
+
+  function syncNativeLook() {
+    ensureNativeGlb(planeName);
+    const want = !baseFlyer ? nativeCache.get(planeName) ?? null : null;
+    for (const e of nativeCache.values()) e.root.visible = (e === want);
+    activeNative = want;
+    const on = !!want;
     for (const o of stockBodyVisuals) o.visible = !on && (o !== screen || !ship) && (o !== sideExhausts || (!jet && !ship));
     if (on) {
       for (const o of stockWingVisuals) o.visible = false;
       hub.visible = hubRing.visible = false;
       blade.visible = false;
       cowl.visible = false;
-      trainerParts.lw.visible = leftWing.visible;
-      trainerParts.rw.visible = rightWing.visible;
-      trainerParts.tail.visible = tail.visible;
-      for (const m of trainerParts.paintBody) m.color.copy(bodyMat.color);
-      for (const m of trainerParts.wingPaint) m.color.copy(wingMat.color);
-      for (const m of trainerParts.accentPaint) m.color.copy(accentMat.color);
-      for (const m of trainerParts.cowlPaint) m.color.copy(cowlMat.color);
+      floats.visible = false;
+      shipParts.visible = false;
+      intake.visible = false;
+      want.lw.visible = leftWing.visible;
+      want.rw.visible = rightWing.visible;
+      want.tail.visible = tail.visible;
+      for (const m of want.paintBody) m.color.copy(bodyMat.color);
+      for (const m of want.wingPaint) m.color.copy(wingMat.color);
+      for (const m of want.accentPaint) m.color.copy(accentMat.color);
+      for (const m of want.cowlPaint) m.color.copy(cowlMat.color);
     } else {
       for (const o of stockWingVisuals) o.visible = true;
       hub.visible = hubRing.visible = true;
       cowl.visible = true;
+      floats.visible = hasFloats;
+      shipParts.visible = ship;
+      intake.visible = jet;
     }
   }
+  let hasFloats = false;
   function setStagePlane(def) {
     defaultBody = def.body;
     baseFlyer = def.flyer ?? null; // v1.4 a reward flyer: its own model in place of the airframe
@@ -552,7 +626,8 @@ export function buildPlane(tune) {
     const ws = def.wingScale / tune.wingScale;
     leftWing.scale.x = rightWing.scale.x = ws;
     tail.scale.x = ws;
-    floats.visible = !!def.floats;
+    hasFloats = !!def.floats;
+    floats.visible = hasFloats;
     for (const sp of fairings) sp.visible = !def.floats;
     exhaust.visible = !!def.exhaust || !!def.jet;
     leftWing.userData.upper.visible = rightWing.userData.upper.visible = !!def.biplane;
@@ -579,7 +654,7 @@ export function buildPlane(tune) {
     drawIdentity(def.name, id.num, id.stripe[0], id.stripe[1]);
     for (const m of scorches) m.visible = jet || ship;
     core.visible = ship;
-    syncTrainerLook();
+    syncNativeLook();
   }
 
   function setParts(parts) {
@@ -587,10 +662,10 @@ export function buildPlane(tune) {
     rightWing.visible = !!parts.rightWing;
     tail.visible = !!parts.tail;
     antenna.visible = ship && !!parts.tail;
-    if (trainerGlb?.visible) {
-      trainerParts.lw.visible = leftWing.visible;
-      trainerParts.rw.visible = rightWing.visible;
-      trainerParts.tail.visible = tail.visible;
+    if (activeNative) {
+      activeNative.lw.visible = leftWing.visible;
+      activeNative.rw.visible = rightWing.visible;
+      activeNative.tail.visible = tail.visible;
     }
   }
   tail.add(antenna);
@@ -657,7 +732,7 @@ export function buildPlane(tune) {
     hyperdrive = !!paint.hyperdrive;
     // v1.0 Lv10 rainbow sheen on the engine cowl, the magnet and the wheel rims.
     gearSheen = [ENGINE_LV.rainbow ? cowlMat : null, MAGNET_LV.rainbow ? magMat : null, WHEELS_LV.rainbow ? rimMat : null].filter(Boolean);
-    syncTrainerLook();
+    syncNativeLook();
   }
   let gearSheen = [];
 
@@ -672,9 +747,9 @@ export function buildPlane(tune) {
     blurMat.opacity = 0.92 * k;
     propBlur.visible = k > 0.02;
     const bladesOn = k < 0.75;
-    blade.visible = bladesOn && !(trainerGlb?.visible);
-    if (trainerGlb?.visible && trainerParts.propBlades) {
-      for (const b of trainerParts.propBlades) b.visible = bladesOn;
+    blade.visible = bladesOn && !activeNative;
+    if (activeNative?.propBlades) {
+      for (const b of activeNative.propBlades) b.visible = bladesOn;
     }
   }
   function animate(dt, t, flying, speed = 0, boosting = false, climb = 0, steerX = 0, steerY = 0) {
@@ -689,11 +764,11 @@ export function buildPlane(tune) {
     elevCur += (ayWant - elevCur) * sk;
     for (const a of ailerons) a.pivot.rotation.x = a.side * ailCur * 0.42;
     elevatorPivot.rotation.x = -elevCur * 0.36;
-    if (trainerGlb?.visible) {
-      if (trainerParts.la) trainerParts.la.rotation.x = -ailCur * 0.42;
-      if (trainerParts.ra) trainerParts.ra.rotation.x = ailCur * 0.42;
-      if (trainerParts.elev) trainerParts.elev.rotation.x = -elevCur * 0.36;
-      if (trainerParts.prop) trainerParts.prop.rotation.z = prop.rotation.z;
+    if (activeNative) {
+      if (activeNative.la) activeNative.la.rotation.x = -ailCur * 0.42;
+      if (activeNative.ra) activeNative.ra.rotation.x = ailCur * 0.42;
+      if (activeNative.elev) activeNative.elev.rotation.x = -elevCur * 0.36;
+      if (activeNative.prop) activeNative.prop.rotation.z = prop.rotation.z;
     }
 
     if (jet) intakeGlowMat.opacity = flying ? Math.min(0.92, 0.25 + speed / 110 + (boosting ? 0.25 : 0)) * (0.75 + 0.25 * Math.sin(t * (6 + speed * 0.2))) : 0.15;
@@ -708,9 +783,9 @@ export function buildPlane(tune) {
     if (starfire) bodyMat.color.copy(_hsl.setHSL(0.6 + 0.06 * Math.sin(t * 2.1), 0.85, 0.5 + 0.12 * (0.5 + 0.5 * Math.sin(t * 5.3)))); // v1.6: blue fire with a pulsing core
     if (hyperdrive) bodyMat.color.copy(_hsl.setHSL(0.56 + 0.04 * Math.sin(t * 1.4), 0.7 - 0.5 * (0.5 + 0.5 * Math.sin(t * 6.1)), 0.62 + 0.22 * (0.5 + 0.5 * Math.sin(t * 6.1)))); // v1.7: blue-white streaking to white
     if (dragonwings) bodyMat.color.copy(_hsl.setHSL(0.01 + 0.07 * (0.5 + 0.5 * Math.sin(t * 1.7)), 0.85, 0.36 + 0.08 * Math.sin(t * 2.3))); // v1.5: crimson scales glowing ember-gold
-    if (trainerGlb?.visible) {
-      if (rainbow || nebula || dragonwings || starfire || hyperdrive) for (const m of trainerParts.paintBody) m.color.copy(bodyMat.color);
-      if (gearSheen.includes(cowlMat)) for (const m of trainerParts.cowlPaint) m.color.copy(cowlMat.color);
+    if (activeNative) {
+      if (rainbow || nebula || dragonwings || starfire || hyperdrive) for (const m of activeNative.paintBody) m.color.copy(bodyMat.color);
+      if (gearSheen.includes(cowlMat)) for (const m of activeNative.cowlPaint) m.color.copy(cowlMat.color);
     }
     if (beamT > 0) { beamT = Math.max(0, beamT - dt); beamMat.opacity = 0.28 * Math.min(1, beamT / 0.15) * (0.8 + 0.2 * Math.sin(t * 30)); }
     beam.visible = beamT > 0;
@@ -844,15 +919,12 @@ export function buildPlane(tune) {
 
   bakeShading(model); // v0.7: the shaded, less-toy look (vertex colours, baked once)
 
-  // Stage 1 Blender upgrade: sculpted PBR Wooden Trainer mounted on airframe ONLY when flying Wooden Trainer.
   const stockBodyVisuals = [body, nose, stripe, screen, sideExhausts, fuseStripe, ...sideDecalMeshes.filter((m) => !scorches.includes(m))];
   const stockWingVisuals = [
     ...leftWing.children.filter((c) => c !== anchors[0]),
     ...rightWing.children.filter((c) => c !== anchors[1]),
     ...tail.children.filter((c) => c !== antenna),
   ];
-  let trainerGlb = null;
-  const trainerParts = { lw: null, rw: null, tail: null, la: null, ra: null, elev: null, prop: null, propBlades: [], paintBody: [], wingPaint: [], accentPaint: [], cowlPaint: [] };
 
   // v1.4 REWARD FLYERS: the airframe (fuselage, wings, tail, prop, wheels, decals, per-plane extras)
   // goes into one group the flyer hides; the pilot rides inside the flyer's own cockpit (hidden until
@@ -861,39 +933,7 @@ export function buildPlane(tune) {
   const airframe = new THREE.Group();
   for (const o of [...model.children]) if (!keep.has(o)) airframe.add(o);
   model.add(airframe);
-
-  loadGlb('assets/models/wooden_trainer.glb').then((glb) => {
-    if (!glb) return;
-    const root = glb.root.clone(true);
-    const clonedMats = new Map();
-    const ownMat = (mat) => {
-      if (!clonedMats.has(mat)) clonedMats.set(mat, mat.clone());
-      return clonedMats.get(mat);
-    };
-    root.traverse((o) => {
-      if (!o.isMesh || !o.material) return;
-      const nm = o.material.name || '';
-      if (nm === 'PaintBody' || nm === 'WingPaint' || nm === 'AccentPaint' || nm === 'EngineCowl') {
-        const m = ownMat(o.material);
-        o.material = m;
-        if (nm === 'PaintBody' && !trainerParts.paintBody.includes(m)) trainerParts.paintBody.push(m);
-        if (nm === 'WingPaint' && !trainerParts.wingPaint.includes(m)) trainerParts.wingPaint.push(m);
-        if (nm === 'AccentPaint' && !trainerParts.accentPaint.includes(m)) trainerParts.accentPaint.push(m);
-        if (nm === 'EngineCowl' && !trainerParts.cowlPaint.includes(m)) trainerParts.cowlPaint.push(m);
-      }
-      if (o.name.startsWith('PropBlade') || o.name.startsWith('PropTip')) trainerParts.propBlades.push(o);
-    });
-    trainerParts.lw = root.getObjectByName('LeftWing') ?? new THREE.Object3D();
-    trainerParts.rw = root.getObjectByName('RightWing') ?? new THREE.Object3D();
-    trainerParts.tail = root.getObjectByName('Tail') ?? new THREE.Object3D();
-    trainerParts.la = root.getObjectByName('LeftWing_Aileron');
-    trainerParts.ra = root.getObjectByName('RightWing_Aileron');
-    trainerParts.elev = root.getObjectByName('Elevator');
-    trainerParts.prop = root.getObjectByName('Propeller');
-    trainerGlb = root;
-    airframe.add(trainerGlb);
-    syncTrainerLook();
-  }).catch(() => {});
+  ensureNativeGlb(planeName);
 
   const FLYER_FIT = 3.8; // the flyer's longest side (length or span), about the stock plane's span
   const flyerCache = new Map();
@@ -927,7 +967,7 @@ export function buildPlane(tune) {
     }
     airframe.visible = !flyer;
     if (pilot.group.parent === model) pilot.group.visible = !flyer;
-    syncTrainerLook();
+    syncNativeLook();
   }
   const setSpoiler = (on) => { spoilerWant = on ? 1 : 0; };
   return { setSpoiler, get chuteScale() { return chuteScale; }, root, model, prop, propBlurFor, trailPoints, get trailLook() { return jet ? 'jet' : ship ? 'ship' : runner ? 'runner' : trailKind ?? 'prop'; }, get accent() { return stripeMain.color.getHex(); }, setParts, setLoadout, setStagePlane, animate, squashWheels, pilot, seatPilot, magnet, tank, tractor, get isShip() { return ship; }, get isFlyer() { return !!flyer; } };

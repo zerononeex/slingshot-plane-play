@@ -25,40 +25,87 @@ function bannerTexture(text) {
   return t;
 }
 
-// The landmark looks: a few primitives each, scaled per zone.
+// Blender PBR landmark GLBs for ALL Stage 1-11 landmarks + signature Dragon War / Star Fox / Star Wars heroes.
+// (Neon Void's gridPyramid / neonTower / prismCube stay procedural so neonify() edges glow.)
+const LANDMARK_GLBS = {
+  windmill: 'assets/models/p1_windmill.glb',
+  barn: 'assets/models/p1_barn.glb',
+  balloonCluster: 'assets/models/lm_balloon_cluster.glb',
+  spire: 'assets/models/lm_spire.glb',
+  waterfall: 'assets/models/lm_waterfall.glb',
+  totem: 'assets/models/lm_totem.glb',
+  billboard: 'assets/models/lm_billboard.glb',
+  radioTower: 'assets/models/lm_radio_tower.glb',
+  ferrisWheel: 'assets/models/lm_ferris_wheel.glb',
+  iceSpire: 'assets/models/lm_ice_spire.glb',
+  snowmanGiant: 'assets/models/lm_snowman_giant.glb',
+  cabin: 'assets/models/lm_cabin.glb',
+  obelisk: 'assets/models/lm_obelisk.glb',
+  palmOasis: 'assets/models/lm_palm_oasis.glb',
+  ruinsArch: 'assets/models/lm_ruins_arch.glb',
+  lighthouse: 'assets/models/lm_lighthouse.glb',
+  sailboat: 'assets/models/lm_sailboat.glb',
+  buoyTower: 'assets/models/lm_buoy_tower.glb',
+  satDish: 'assets/models/lm_sat_dish.glb',
+  ringPlanet: 'assets/models/lm_ring_planet.glb',
+  crystalSpire: 'assets/models/lm_crystal_spire.glb',
+  cloudCastle: 'assets/models/lm_cloud_castle.glb',
+  zeppelin: 'assets/models/lm_zeppelin.glb',
+  skyIsland: 'assets/models/lm_sky_island.glb',
+  smokingCone: 'assets/models/lm_smoking_cone.glb',
+  obsidianSpire: 'assets/models/lm_obsidian_spire.glb',
+  lavaFall: 'assets/models/lm_lava_fall.glb',
+  jungleTemple: 'assets/models/lm_jungle_temple.glb',
+  giantTree: 'assets/models/lm_giant_tree.glb',
+  rainbowArch: 'assets/models/lm_rainbow_arch.glb',
+  waterfallIsland: 'assets/models/lm_waterfall_island.glb',
+  // Dragon War heroes
+  frostKeep: 'assets/models/lm_dw_frost_keep.glb',
+  dragonSkull: 'assets/models/lm_dw_dragon_skull.glb',
+  worldTree: 'assets/models/lm_dw_world_tree.glb',
+  castleKeep: 'assets/models/lm_dw_castle_keep.glb',
+  burningMountain: 'assets/models/lm_dw_burning_mtn.glb',
+  goldenCitadel: 'assets/models/lm_dw_golden_citadel.glb',
+  lastKeep: 'assets/models/lm_dw_last_keep.glb',
+  // Star Fox heroes
+  cornerianCity: 'assets/models/lm_sf_corneria_city.glb',
+  defenseTower: 'assets/models/lm_sf_defense_tower.glb',
+  launchBase: 'assets/models/lm_sf_launch_base.glb',
+  battleship: 'assets/models/lm_sf_battleship.glb',
+  dreadnought: 'assets/models/lm_sf_dreadnought.glb',
+  sphinx: 'assets/models/lm_sf_sphinx.glb',
+  fortressKeep: 'assets/models/lm_sf_fortress_keep.glb',
+  // Star Wars heroes
+  moistureFarm: 'assets/models/lm_sw_moisture_farm.glb',
+  domeTown: 'assets/models/lm_sw_dome_town.glb',
+  wedgeCruiser: 'assets/models/lm_sw_wedge_cruiser.glb',
+  greatWalker: 'assets/models/lm_sw_walker.glb',
+  cloudCity: 'assets/models/lm_sw_cloud_city.glb',
+  treeVillage: 'assets/models/lm_sw_tree_village.glb',
+  superCapital: 'assets/models/lm_sw_super_capital.glb',
+  laserDish: 'assets/models/lm_sw_laser_dish.glb',
+};
+
+// The landmark looks: procedural fallbacks upgraded seamlessly to Blender PBR GLBs.
 function landmark(look, k, onSpin = null) {
   const g = new THREE.Group();
-  const add = (geo, mat, x, y, z = 0, s = null) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (s) m.scale.set(...s); g.add(m); return m; };
+  const glbUrl = LANDMARK_GLBS[look] ?? null;
+  const fb = glbUrl ? new THREE.Group() : g;
+  if (glbUrl) g.add(fb);
+  const add = (geo, mat, x, y, z = 0, s = null) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (s) m.scale.set(...s); fb.add(m); return m; };
   switch (look) {
     case 'windmill': {
-      const fb = new THREE.Group(); g.add(fb);
-      const addFb = (geo, mat, x, y, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); fb.add(m); return m; };
-      addFb(new THREE.CylinderGeometry(1.6, 2.6, 12, 8), lam(0xe8dcc0), 0, 6);
-      addFb(new THREE.ConeGeometry(2.4, 3, 8), lam(0xb0402a), 0, 13.5);
-      const hub = addFb(new THREE.BoxGeometry(0.6, 0.6, 0.6), lam(0x5a3a22), 0, 11, 2.2);
+      add(new THREE.CylinderGeometry(1.6, 2.6, 12, 8), lam(0xe8dcc0), 0, 6);
+      add(new THREE.ConeGeometry(2.4, 3, 8), lam(0xb0402a), 0, 13.5);
+      const hub = add(new THREE.BoxGeometry(0.6, 0.6, 0.6), lam(0x5a3a22), 0, 11, 2.2);
       hub.userData.spin = true;
       for (let i = 0; i < 4; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.7, 7, 0.15), lam(0xf4efe4)); b.position.y = 3.5; const arm = new THREE.Group(); arm.rotation.z = (i * Math.PI) / 2; arm.add(b); hub.add(arm); }
-      loadGlb('assets/models/p1_windmill.glb').then((glb) => {
-        if (!glb) return;
-        const root = glb.root.clone(true);
-        const blades = root.getObjectByName('WindmillBlades');
-        if (blades) { blades.userData.spin = true; if (onSpin) onSpin(blades); }
-        fb.visible = false;
-        g.add(root);
-      }).catch(() => {});
       break;
     }
     case 'barn': {
-      const fb = new THREE.Group(); g.add(fb);
-      const addFb = (geo, mat, x, y, z = 0, s = null) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (s) m.scale.set(...s); fb.add(m); return m; };
-      addFb(new THREE.BoxGeometry(8, 6, 10), lam(0xc0392b), 0, 3);
-      addFb(new THREE.CylinderGeometry(0.1, 5.8, 3.4, 4, 1), lam(0x6b2a20), 0, 7.7, 0, [1, 1, 1.25]);
-      addFb(new THREE.CylinderGeometry(1.4, 1.4, 9, 10), lam(0xdfe6ee), 6, 4.5);
-      loadGlb('assets/models/p1_barn.glb').then((glb) => {
-        if (!glb) return;
-        fb.visible = false;
-        g.add(glb.root.clone(true));
-      }).catch(() => {});
+      add(new THREE.BoxGeometry(8, 6, 10), lam(0xc0392b), 0, 3);
+      add(new THREE.CylinderGeometry(0.1, 5.8, 3.4, 4, 1), lam(0x6b2a20), 0, 7.7, 0, [1, 1, 1.25]);
+      add(new THREE.CylinderGeometry(1.4, 1.4, 9, 10), lam(0xdfe6ee), 6, 4.5);
       break;
     }
     case 'balloonCluster': for (let i = 0; i < 5; i++) add(new THREE.SphereGeometry(2.2, 10, 8), lam([0xff4fa3, 0xffd23f, 0x3fc5ff, 0x5fe06a, 0xb06aff][i]), (i - 2) * 3, 16 + (i % 2) * 4); add(new THREE.BoxGeometry(2, 1.4, 2), lam(0x8a5a35), 0, 10); break;
@@ -95,6 +142,16 @@ function landmark(look, k, onSpin = null) {
     case 'prismCube': { const c = add(new THREE.BoxGeometry(8, 8, 8), lam(0x0a0a18), 0, 18); c.rotation.set(0.6, 0.8, 0); c.userData.spin = true; break; }
     default:
       if (!dragonWarLandmark(look, add) && !starFoxLandmark(look, add) && !starWarsLandmark(look, add)) add(new THREE.OctahedronGeometry(2, 0), lam(0xffd23f), 0, 3); // v1.6: + Star Fox's (sflandmarks.js); v1.7: + Star Wars' (swlandmarks.js)
+  }
+  if (glbUrl) {
+    loadGlb(glbUrl).then((glb) => {
+      if (!glb) return;
+      const root = glb.root.clone(true);
+      const sp = root.getObjectByName('SpinPart') || root.getObjectByName('WindmillBlades');
+      if (sp) { sp.userData.spin = true; if (onSpin) onSpin(sp); }
+      fb.visible = false;
+      g.add(root);
+    }).catch(() => {});
   }
   g.scale.setScalar(k);
   return g;

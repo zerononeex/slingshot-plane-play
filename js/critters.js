@@ -66,6 +66,48 @@ function balloon(color, r = 1.2) {
   return g;
 }
 
+function mountBirdGlb(g, parts, fb, url) {
+  loadGlb(url).then((glb) => {
+    if (!glb) return;
+    const root = glb.root.clone(true);
+    const wl = root.getObjectByName('Wing_L'), wr = root.getObjectByName('Wing_R');
+    if (wl && wr) root.userData.wings = [wl, wr];
+    g.remove(fb);
+    parts.body = root;
+    saveInit(root);
+    g.add(root);
+  }).catch(() => {});
+}
+function mountFlockGlb(flockGroup, url) {
+  loadGlb(url).then((glb) => {
+    if (!glb || !flockGroup.userData.members) return;
+    flockGroup.userData.members = flockGroup.userData.members.map((fb) => {
+      const m = glb.root.clone(true);
+      m.position.copy(fb.position);
+      const wl = m.getObjectByName('Wing_L'), wr = m.getObjectByName('Wing_R');
+      if (wl && wr) m.userData.wings = [wl, wr];
+      flockGroup.remove(fb);
+      saveInit(m);
+      flockGroup.add(m);
+      return m;
+    });
+  }).catch(() => {});
+}
+function mountMembersGlb(g, parts, url, scale = 1) {
+  loadGlb(url).then((glb) => {
+    if (!glb || !parts.members) return;
+    parts.members = parts.members.map((fb) => {
+      const m = glb.root.clone(true);
+      m.position.copy(fb.position);
+      if (scale !== 1) m.scale.setScalar(scale);
+      g.remove(fb);
+      saveInit(m);
+      g.add(m);
+      return m;
+    });
+  }).catch(() => {});
+}
+
 // type → { group, parts } (parts the set-piece moves).
 export function buildCritter(type) {
   const g = new THREE.Group();
@@ -74,20 +116,21 @@ export function buildCritter(type) {
     case 'goose': case 'highGoose': {
       const fb = bird(0xf4f4f4, 0xdedede);
       g.add(parts.body = fb);
-      loadGlb('assets/models/p1_goose.glb').then((glb) => {
-        if (!glb) return;
-        const root = glb.root.clone(true);
-        const wl = root.getObjectByName('Wing_L'), wr = root.getObjectByName('Wing_R');
-        if (wl && wr) root.userData.wings = [wl, wr];
-        g.remove(fb);
-        parts.body = root;
-        saveInit(root);
-        g.add(root);
-      }).catch(() => {});
+      mountBirdGlb(g, parts, fb, 'assets/models/p1_goose.glb');
       break;
     }
-    case 'vulture': g.add(parts.body = bird(0x3b2a22, 0x2a1d17, 0xe8c48a, 1.2)); break;
-    case 'snowyOwl': g.add(parts.body = bird(0xffffff, 0xeef4fb, 0x333333, 1)); break;
+    case 'vulture': {
+      const fb = bird(0x3b2a22, 0x2a1d17, 0xe8c48a, 1.2);
+      g.add(parts.body = fb);
+      mountBirdGlb(g, parts, fb, 'assets/models/c_vulture.glb');
+      break;
+    }
+    case 'snowyOwl': {
+      const fb = bird(0xffffff, 0xeef4fb, 0x333333, 1);
+      g.add(parts.body = fb);
+      mountBirdGlb(g, parts, fb, 'assets/models/c_owl.glb');
+      break;
+    }
     case 'hotAirBalloon': case 'weatherBalloon': case 'beachBalloon': {
       const big = type !== 'beachBalloon';
       const fbBag = ball(big ? 2.4 : 1.6, type === 'weatherBalloon' ? 0xf4f4f4 : type === 'beachBalloon' ? 0x19c3c3 : 0xff5d5d, 0, 0.8, 0, 1, 1.15, 1);
@@ -96,32 +139,40 @@ export function buildCritter(type) {
       const fbStripe = big ? ball(2.45, 0xffd23f, 0, 0.8, 0, 1, 0.35, 1) : null;
       if (fbStripe) { parts.stripe = fbStripe; g.add(fbStripe); }
       parts.rider = new THREE.Group();
-      parts.rider.add(type === 'weatherBalloon' ? box(0.6, 0.5, 0.6, 0x8a94a6, 0, 0, 0) : type === 'beachBalloon' ? box(0.5, 0.4, 0.5, 0xffd23f, 0, 0, 0) : person(0x7a4ad1));
+      const fbRiderBox = type === 'weatherBalloon' ? box(0.6, 0.5, 0.6, 0x8a94a6, 0, 0, 0) : type === 'beachBalloon' ? box(0.5, 0.4, 0.5, 0xffd23f, 0, 0, 0) : person(0x7a4ad1);
+      parts.rider.add(fbRiderBox);
       parts.rider.add(parts.chute = chute(type === 'weatherBalloon' ? 0xff8a3d : 0x3ccf5a));
       parts.rider.position.y = big ? -2.4 : -2;
       const fbBasket = type === 'hotAirBalloon' ? box(1, 0.6, 1, 0x8a5a35, 0, -0.6, 0) : null;
       if (fbBasket) parts.rider.add(fbBasket);
       g.add(parts.rider);
-      if (type === 'hotAirBalloon') {
-        loadGlb('assets/models/p1_balloon.glb').then((glb) => {
-          if (!glb) return;
-          const root = glb.root.clone(true);
-          const bag = root.getObjectByName('BalloonBag'), basket = root.getObjectByName('BalloonBasket');
-          if (!bag) return;
-          g.remove(fbBag);
-          if (fbStripe) { g.remove(fbStripe); parts.stripe = null; }
-          bag.position.set(0, 0.8, 0);
-          saveInit(bag);
-          parts.bag = bag;
-          g.add(bag);
-          if (basket && fbBasket) {
-            parts.rider.remove(fbBasket);
-            basket.position.set(0, 0, 0);
-            saveInit(basket);
-            parts.rider.add(basket);
-          }
-        }).catch(() => {});
-      }
+      const bUrl = type === 'hotAirBalloon' ? 'assets/models/p1_balloon.glb'
+        : type === 'weatherBalloon' ? 'assets/models/c_weather_balloon.glb' : 'assets/models/c_beach_balloon.glb';
+      loadGlb(bUrl).then((glb) => {
+        if (!glb) return;
+        const root = glb.root.clone(true);
+        const bag = root.getObjectByName('BalloonBag');
+        if (!bag) return;
+        g.remove(fbBag);
+        if (fbStripe) { g.remove(fbStripe); parts.stripe = null; }
+        bag.position.set(0, 0.8, 0);
+        saveInit(bag);
+        parts.bag = bag;
+        g.add(bag);
+        const basket = root.getObjectByName('BalloonBasket');
+        const payload = root.getObjectByName('Payload');
+        if (basket && fbBasket) {
+          parts.rider.remove(fbBasket);
+          basket.position.set(0, 0, 0);
+          saveInit(basket);
+          parts.rider.add(basket);
+        } else if (payload && type !== 'hotAirBalloon') {
+          parts.rider.remove(fbRiderBox);
+          payload.position.set(0, 0, 0);
+          saveInit(payload);
+          parts.rider.add(payload);
+        }
+      }).catch(() => {});
       break;
     }
     case 'scarecrow': case 'snowman': {
@@ -135,18 +186,20 @@ export function buildCritter(type) {
       if (snow) { parts.head.add(cone(0.1, 0.5, 0xff8a1f, 0, 0, -0.6).rotateX(-Math.PI / 2)); g.add(parts.scarf = box(1.1, 0.2, 0.9, 0xe8262c, 0, 0.05, 0)); }
       else parts.head.add(cone(0.6, 0.6, 0xd9b77a, 0, 0.55, 0));
       g.add(fbHead);
-      if (!snow) {
-        loadGlb('assets/models/p1_scarecrow.glb').then((glb) => {
-          if (!glb) return;
-          const root = glb.root.clone(true);
-          const b = root.getObjectByName('ScarecrowBody'), h = root.getObjectByName('ScarecrowHead');
-          if (!b || !h) return;
-          g.remove(fbBody); if (fbArms) g.remove(fbArms); g.remove(fbHead);
-          saveInit(b); saveInit(h);
-          parts.body = b; parts.head = h;
-          g.add(b, h);
-        }).catch(() => {});
-      }
+      const url = snow ? 'assets/models/c_snowman.glb' : 'assets/models/p1_scarecrow.glb';
+      const bName = snow ? 'SnowmanBody' : 'ScarecrowBody';
+      const hName = snow ? 'SnowmanHead' : 'ScarecrowHead';
+      loadGlb(url).then((glb) => {
+        if (!glb) return;
+        const root = glb.root.clone(true);
+        const b = root.getObjectByName(bName), h = root.getObjectByName(hName);
+        if (!b || !h) return;
+        g.remove(fbBody); if (fbArms) g.remove(fbArms); g.remove(fbHead);
+        if (parts.scarf) { g.remove(parts.scarf); parts.scarf = null; }
+        saveInit(b); saveInit(h);
+        parts.body = b; parts.head = h;
+        g.add(b, h);
+      }).catch(() => {});
       break;
     }
     case 'kite': {
@@ -168,27 +221,87 @@ export function buildCritter(type) {
       break;
     }
     case 'hangGlider': case 'parasail': case 'skydiver': case 'astronaut': {
-      parts.rider = person(type === 'astronaut' ? 0xf4f4f4 : type === 'skydiver' ? 0xff5d2e : 0x2f7fe0, type === 'astronaut' ? 0x9fe6ff : 0xffd9b8);
+      const fbRider = person(type === 'astronaut' ? 0xf4f4f4 : type === 'skydiver' ? 0xff5d2e : 0x2f7fe0, type === 'astronaut' ? 0x9fe6ff : 0xffd9b8);
+      parts.rider = new THREE.Group();
+      parts.rider.add(fbRider);
       g.add(parts.rider);
-      if (type === 'hangGlider') { parts.wing = cone(2.4, 0.3, 0x3ccf5a, 0, 1, 0); parts.wing.scale.set(1, 1, 0.5); g.add(parts.wing); }
-      if (type === 'parasail') { parts.wing = new THREE.Mesh(new THREE.SphereGeometry(2, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2.5), lam(0xffd23f, { side: THREE.DoubleSide })); parts.wing.position.y = 2.5; g.add(parts.wing); }
+      let fbWing = null;
+      if (type === 'hangGlider') { fbWing = cone(2.4, 0.3, 0x3ccf5a, 0, 1, 0); fbWing.scale.set(1, 1, 0.5); parts.wing = fbWing; g.add(fbWing); }
+      if (type === 'parasail') { fbWing = new THREE.Mesh(new THREE.SphereGeometry(2, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2.5), lam(0xffd23f, { side: THREE.DoubleSide })); fbWing.position.y = 2.5; parts.wing = fbWing; g.add(fbWing); }
       parts.rider.add(parts.chute = chute(type === 'astronaut' ? 0x7a4ad1 : 0xff5d5d));
+      if (type === 'hangGlider') {
+        loadGlb('assets/models/c_hangglider.glb').then((glb) => {
+          if (!glb) return;
+          const root = glb.root.clone(true);
+          const w = root.getObjectByName('GliderWing'), r = root.getObjectByName('GliderRider');
+          if (w && fbWing) { g.remove(fbWing); saveInit(w); parts.wing = w; g.add(w); }
+          if (r) { parts.rider.remove(fbRider); saveInit(r); parts.rider.add(r); }
+        }).catch(() => {});
+      } else if (type === 'parasail') {
+        loadGlb('assets/models/c_parasail.glb').then((glb) => {
+          if (!glb) return;
+          const w = glb.root.clone(true).getObjectByName('ParasailWing');
+          if (w && fbWing) { g.remove(fbWing); saveInit(w); parts.wing = w; g.add(w); }
+        }).catch(() => {});
+        loadGlb('assets/models/c_skydiver.glb').then((glb) => {
+          if (!glb) return;
+          const r = glb.root.clone(true);
+          parts.rider.remove(fbRider); saveInit(r); parts.rider.add(r);
+        }).catch(() => {});
+      } else {
+        const cUrl = type === 'astronaut' ? 'assets/models/c_astronaut.glb' : 'assets/models/c_skydiver.glb';
+        loadGlb(cUrl).then((glb) => {
+          if (!glb) return;
+          const r = glb.root.clone(true);
+          parts.rider.remove(fbRider); saveInit(r); parts.rider.add(r);
+        }).catch(() => {});
+      }
       break;
     }
-    case 'caveBats': g.add(parts.flock = flock(6, 0x2b2420, 0x1d1714, 1.6)); break;
-    case 'pigeonFlock': g.add(parts.flock = flock(5, 0x8a94a6, 0x6b7380, 1.8)); break;
-    case 'seagullFlock': g.add(parts.flock = flock(5, 0xffffff, 0xb8c2cc, 2)); break;
+    case 'caveBats':
+      g.add(parts.flock = flock(6, 0x2b2420, 0x1d1714, 1.6));
+      mountFlockGlb(parts.flock, 'assets/models/c_bat.glb');
+      break;
+    case 'pigeonFlock':
+      g.add(parts.flock = flock(5, 0x8a94a6, 0x6b7380, 1.8));
+      mountFlockGlb(parts.flock, 'assets/models/c_pigeon.glb');
+      break;
+    case 'seagullFlock':
+      g.add(parts.flock = flock(5, 0xffffff, 0xb8c2cc, 2));
+      mountFlockGlb(parts.flock, 'assets/models/c_seagull.glb');
+      break;
     case 'balloonBunch': {
-      parts.balloons = [0xe8262c, 0xffd23f, 0x2f7fe0].map((c, i) => { const b = balloon(c, 0.8); b.position.set((i - 1) * 1.1, Math.abs(i - 1) * -0.3, 0); g.add(b); return b; });
+      const cols = [0xe8262c, 0xffd23f, 0x2f7fe0];
+      parts.balloons = cols.map((c, i) => { const b = balloon(c, 0.8); b.position.set((i - 1) * 1.1, Math.abs(i - 1) * -0.3, 0); g.add(b); return b; });
+      loadGlb('assets/models/c_balloon.glb').then((glb) => {
+        if (!glb) return;
+        parts.balloons = parts.balloons.map((fb, i) => {
+          const b = glb.root.clone(true);
+          b.traverse((o) => { if (o.isMesh && o.material) { o.material = o.material.clone(); o.material.color.setHex(cols[i]); } });
+          b.position.copy(fb.position);
+          g.remove(fb); saveInit(b); g.add(b);
+          return b;
+        });
+      }).catch(() => {});
       break;
     }
     case 'drone': {
-      parts.body = new THREE.Group();
-      parts.body.add(box(1, 0.3, 1, 0x333344, 0, 0, 0));
-      for (const [x, z] of [[-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7], [0.7, 0.7]]) parts.body.add(box(0.6, 0.04, 0.12, 0xdddddd, x, 0.2, z));
-      g.add(parts.body);
-      parts.pack = box(0.6, 0.5, 0.6, 0xc9a36a, 0, -0.55, 0);
-      g.add(parts.pack);
+      const fbBody = new THREE.Group();
+      fbBody.add(box(1, 0.3, 1, 0x333344, 0, 0, 0));
+      for (const [x, z] of [[-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7], [0.7, 0.7]]) fbBody.add(box(0.6, 0.04, 0.12, 0xdddddd, x, 0.2, z));
+      g.add(parts.body = fbBody);
+      const fbPack = box(0.6, 0.5, 0.6, 0xc9a36a, 0, -0.55, 0);
+      g.add(parts.pack = fbPack);
+      loadGlb('assets/models/c_drone.glb').then((glb) => {
+        if (!glb) return;
+        const root = glb.root.clone(true);
+        const b = root.getObjectByName('DroneBody'), p = root.getObjectByName('DronePack');
+        if (!b || !p) return;
+        g.remove(fbBody); g.remove(fbPack);
+        saveInit(b); saveInit(p);
+        parts.body = b; parts.pack = p;
+        g.add(b, p);
+      }).catch(() => {});
       break;
     }
     case 'penguinTrio': case 'camel': case 'desertRunner': {
@@ -203,19 +316,32 @@ export function buildCritter(type) {
         g.add(m);
         parts.members.push(m);
       }
+      mountMembersGlb(g, parts, type === 'penguinTrio' ? 'assets/models/c_penguin.glb'
+        : type === 'camel' ? 'assets/models/c_camel.glb' : 'assets/models/c_roadrunner.glb');
       break;
     }
     case 'pebbleRocks': {
       parts.members = [0, 1, 2].map((i) => { const r = mesh(new THREE.DodecahedronGeometry(0.7, 0), 0x8a8d96, (i - 1) * 1.4, (i % 2) * 0.6, 0); g.add(r); return r; });
+      mountMembersGlb(g, parts, 'assets/models/w_volcano_rock.glb', 0.72);
       break;
     }
     case 'satellite': {
-      parts.body = new THREE.Group();
-      parts.body.add(box(1.2, 1, 1, 0xc9d0da, 0, 0, 0));
-      parts.body.add(cone(0.5, 0.6, 0xdddddd, 0, 0.8, 0));
-      parts.panel = box(2.2, 0.06, 0.9, 0x2f5fd6, 1.7, 0, 0);
-      parts.body.add(box(2.2, 0.06, 0.9, 0x2f5fd6, -1.7, 0, 0));
-      g.add(parts.body, parts.panel);
+      const fbBody = new THREE.Group();
+      fbBody.add(box(1.2, 1, 1, 0xc9d0da, 0, 0, 0));
+      fbBody.add(cone(0.5, 0.6, 0xdddddd, 0, 0.8, 0));
+      const fbPanel = box(2.2, 0.06, 0.9, 0x2f5fd6, 1.7, 0, 0);
+      fbBody.add(box(2.2, 0.06, 0.9, 0x2f5fd6, -1.7, 0, 0));
+      g.add(parts.body = fbBody, parts.panel = fbPanel);
+      loadGlb('assets/models/c_satellite.glb').then((glb) => {
+        if (!glb) return;
+        const root = glb.root.clone(true);
+        const b = root.getObjectByName('SatBody'), p = root.getObjectByName('SatPanel');
+        if (!b || !p) return;
+        g.remove(fbBody); g.remove(fbPanel);
+        saveInit(b); saveInit(p);
+        parts.body = b; parts.panel = p;
+        g.add(b, p);
+      }).catch(() => {});
       break;
     }
     default: g.add(ball(1, 0xff00ff, 0, 0, 0));
@@ -267,7 +393,7 @@ export function animateCritter(g, leave, t, clock, home) {
     if (P.wing) P.wing.visible = t < 0.4;
     g.position.set(home.x + e * 2, home.y - Math.max(0, e - 0.4) * 2.5, -home.d - e * 3);
   }
-  if (leave === 'drift') { g.position.set(home.x + Math.sign(home.x || 1) * e * 5, home.y + e * 1.5, -home.d); g.rotation.set(e * 1.5, 0, e * 2); P.chute.visible = false; P.rider.children[2].rotation.z = Math.sin(clock * 10) * 0.8; }
+  if (leave === 'drift') { g.position.set(home.x + Math.sign(home.x || 1) * e * 5, home.y + e * 1.5, -home.d); g.rotation.set(e * 1.5, 0, e * 2); P.chute.visible = false; if (P.rider.children[2]) P.rider.children[2].rotation.z = Math.sin(clock * 10) * 0.8; }
   if (leave === 'dropPackage') { P.body.rotation.z = Math.sin(t * 30) * 0.5; g.position.y = home.y + e * 3; P.pack.position.y = -0.55 - e * e * 8; P.pack.visible = t < 0.7; }
   if (leave === 'spinAway') { g.rotation.set(e * 6, e * 9, 0); g.position.set(home.x + e * 6, home.y + e * 2, -home.d - e * 4); P.panel.position.set(1.7 + e * 4, -e * 3, 0); }
   if (leave === 'crack') P.members.forEach((m, i) => { const a = i * 2.1; m.position.set((i - 1) * 1.4 + Math.cos(a) * e * 6, (i % 2) * 0.6 + Math.sin(a) * e * 6, e * 2); m.scale.setScalar(Math.max(0.1, 1 - k)); });

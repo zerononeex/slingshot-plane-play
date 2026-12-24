@@ -342,6 +342,96 @@ export function createWorld(scene) {
     t.userData.shared = true;
     return t;
   })();
+  // Per-biome procedural detail textures (zero download cost; multiplied cleanly with vertex colours).
+  function makeTerrainTex(seed, baseHex, drawFn) {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = baseHex; g.fillRect(0, 0, 256, 256);
+    drawFn(g, rng(seed));
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 2;
+    t.userData.shared = true;
+    return t;
+  }
+  const sandRockTex = makeTerrainTex(20491, '#faf7f2', (g, r) => {
+    for (let y = 0; y < 256; y += 10) {
+      g.strokeStyle = y % 20 === 0 ? 'rgba(185,120,76,0.18)' : 'rgba(255,244,220,0.22)';
+      g.lineWidth = 2.2;
+      g.beginPath(); g.moveTo(0, y);
+      for (let x = 0; x <= 256; x += 32) g.lineTo(x, y + Math.sin(x * Math.PI / 128 + y * 0.2) * 3.5);
+      g.stroke();
+    }
+    for (let i = 0; i < 160; i++) {
+      g.fillStyle = r() < 0.5 ? 'rgba(150,92,58,0.16)' : 'rgba(255,238,200,0.22)';
+      g.beginPath(); g.arc(r() * 256, r() * 256, 1.2 + r() * 1.4, 0, Math.PI * 2); g.fill();
+    }
+  });
+  const snowTex = makeTerrainTex(30493, '#fcfdff', (g, r) => {
+    for (let i = 0; i < 42; i++) {
+      const x = r() * 256, y = r() * 256, w = 28 + r() * 44;
+      g.strokeStyle = 'rgba(158,198,238,0.20)'; g.lineWidth = 3;
+      for (const ox of [-256, 0, 256]) {
+        g.beginPath(); g.moveTo(x + ox, y); g.quadraticCurveTo(x + ox + w * 0.5, y - 5, x + ox + w, y); g.stroke();
+      }
+    }
+    for (let i = 0; i < 95; i++) {
+      g.fillStyle = 'rgba(255,255,255,0.55)';
+      g.fillRect(r() * 256, r() * 256, 2, 2);
+    }
+  });
+  const asphaltTex = makeTerrainTex(40499, '#f3f5f8', (g, r) => {
+    g.strokeStyle = 'rgba(110,124,148,0.22)'; g.lineWidth = 2;
+    for (let k = 0; k < 256; k += 64) {
+      g.beginPath(); g.moveTo(k, 0); g.lineTo(k, 256); g.stroke();
+      g.beginPath(); g.moveTo(0, k); g.lineTo(256, k); g.stroke();
+    }
+    for (let i = 0; i < 180; i++) {
+      g.fillStyle = r() < 0.5 ? 'rgba(90,100,118,0.14)' : 'rgba(255,255,255,0.20)';
+      g.fillRect(r() * 256, r() * 256, 2, 2);
+    }
+  });
+  const volcanoTex = makeTerrainTex(50503, '#f2eff0', (g, r) => {
+    for (let i = 0; i < 48; i++) {
+      const x = r() * 256, y = r() * 256, a = r() * Math.PI * 2, len = 18 + r() * 36;
+      g.strokeStyle = r() < 0.25 ? 'rgba(255,140,60,0.20)' : 'rgba(65,52,58,0.24)';
+      g.lineWidth = 1.8;
+      for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
+        if (x + ox < -40 || x + ox > 296 || y + oy < -40 || y + oy > 296) continue;
+        g.beginPath(); g.moveTo(x + ox, y + oy); g.lineTo(x + ox + Math.cos(a) * len, y + oy + Math.sin(a) * len); g.stroke();
+      }
+    }
+  });
+  const lunarTex = makeTerrainTex(60509, '#f3f5f9', (g, r) => {
+    for (let i = 0; i < 24; i++) {
+      const x = r() * 256, y = r() * 256, rad = 5 + r() * 14;
+      g.strokeStyle = 'rgba(110,120,145,0.22)'; g.lineWidth = 2;
+      for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
+        if (x + ox < -20 || x + ox > 276 || y + oy < -20 || y + oy > 276) continue;
+        g.beginPath(); g.arc(x + ox, y + oy, rad, 0, Math.PI * 2); g.stroke();
+      }
+    }
+  });
+  const metalDeckTex = (() => {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#8b96a8'; g.fillRect(0, 0, 128, 256);
+    for (let y = 0; y < 256; y += 32) {
+      g.fillStyle = y % 64 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(24,32,48,0.12)';
+      g.fillRect(0, y, 128, 30);
+      g.fillStyle = 'rgba(22,30,44,0.45)'; g.fillRect(0, y + 30, 128, 2);
+      g.fillStyle = '#d4e2f4';
+      for (const nx of [10, 118]) { g.beginPath(); g.arc(nx, y + 15, 2.2, 0, Math.PI * 2); g.fill(); }
+    }
+    // Illuminated cyan/gold launch rail chevron strip!
+    g.fillStyle = 'rgba(64, 224, 255, 0.55)'; g.fillRect(58, 0, 12, 256);
+    g.fillStyle = 'rgba(255, 224, 96, 0.65)'; g.fillRect(20, 0, 4, 256); g.fillRect(104, 0, 4, 256);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 3);
+    t.colorSpace = THREE.SRGBColorSpace; t.userData.shared = true;
+    return t;
+  })();
 
   // Terrain chunks (indexed grid, rewritten in place on recycle).
   const xs = terrainXs(HALF);
@@ -569,20 +659,20 @@ export function createWorld(scene) {
     // Columns.
     for (let i = 0; i < 64; i++) { colBody.setMatrixAt(i, ZERO); colCap.setMatrixAt(i, ZERO); }
     for (let i = 0; i < 40; i++) { plainsColTrunk.setMatrixAt(i, ZERO); plainsColCrown.setMatrixAt(i, ZERO); }
-    const plainsTreeReady = stage.id === 'plains' && plainsPack?.oak && plainsPack?.trunk;
+    const treeReady = !theme.neon && sceneryGlbCache.get('assets/models/p1_oak.glb') && sceneryGlbCache.get('assets/models/p1_trunk.glb');
     let ptIdx = 0;
     terrain.columns.slice(0, 64).forEach((t, i) => {
       const look = COLUMN_LOOK[t.kind] ?? COLUMN_LOOK.pillar;
       const g = terrain.surfaceAt(t.x, t.d, -Infinity);
       const cap = columnCap(t);
-      if (stage.id === 'plains' && t.kind === 'tree' && ptIdx < 40) {
+      if (!theme.neon && t.kind === 'tree' && ptIdx < 40) {
         const tint = 0.90 + ((i * 37) % 19) / 100;
         setInst(plainsColTrunk, ptIdx, t.x, g - 0.5, t.d, t.r * 2.5, t.h + 0.5, t.r * 2.5, i * 0.9);
         setInst(plainsColCrown, ptIdx, t.x, g + t.h + cap.y * 0.35, t.d, cap.r * 1.15, cap.y * 1.05, cap.r * 1.15, i * 1.3);
         plainsColTrunk.setColorAt(ptIdx, _c.setRGB(tint, tint * 0.96, tint * 0.92));
         plainsColCrown.setColorAt(ptIdx, _c.setRGB(tint, Math.min(1, tint + 0.04), tint * 0.94));
         ptIdx++;
-        if (plainsTreeReady) return;
+        if (treeReady) return;
       }
       setInst(colBody, i, t.x, g - 0.5, t.d, t.r, t.h + 0.5, t.r);
       const COURSE = { flags: 0xff4fa3, banners: 0xffd23f, scaffold: 0xffb020, palms: 0x3fae4a, buoys: 0xff7a1a, pylons: 0xff5d2e };
@@ -590,7 +680,7 @@ export function createWorld(scene) {
       setInst(colCap, i, t.x, g + t.h + cap.y * 0.4, t.d, cap.r, cap.y, cap.r);
       colCap.setColorAt(i, _c.setHex(theme.neon ? theme.neon.feature : t.kind === 'flag' ? COURSE[t.look] ?? look.cap : look.cap));
     });
-    plainsColTrunk.visible = plainsColCrown.visible = !!(plainsTreeReady && ptIdx > 0);
+    plainsColTrunk.visible = plainsColCrown.visible = !!(treeReady && ptIdx > 0);
     for (const m of [colBody, colCap, plainsColTrunk, plainsColCrown]) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
@@ -740,10 +830,18 @@ export function createWorld(scene) {
       }
       bg.add(fb);
       keep(bg);
-      if (b.kind === 'covered' && stage.id === 'plains') {
+      const BRIDGE_GLB = {
+        covered: 'assets/models/p1_bridge.glb',
+        rock: 'assets/models/w_bridge_rock.glb',
+        stone: 'assets/models/w_bridge_stone.glb',
+        snow: 'assets/models/w_bridge_snow.glb',
+        cloud: 'assets/models/w_bridge_cloud.glb',
+      };
+      const brUrl = !theme.neon && BRIDGE_GLB[b.kind];
+      if (brUrl) {
         const bw = b.x1 - b.x0, bh = b.y1 - b.y0, bd = b.depth;
         const bx = (b.x0 + b.x1) / 2, by = b.y0, bz = -b.d;
-        loadGlb('assets/models/p1_bridge.glb').then((glb) => {
+        loadGlb(brUrl).then((glb) => {
           if (!glb || !bg.parent) return;
           const m = glb.root.clone(true);
           m.position.set(bx, by, bz);
@@ -1646,6 +1744,7 @@ export function createWorld(scene) {
         rockMatSmall.color.setHex(near.rock);
         coneMat.color.setHex(near.scenery.cone); ballMat.color.setHex(near.scenery.ball); trunkMat.color.setHex(near.scenery.trunk);
         updraftRings.material.color.setHex(near.lava ? 0xffa060 : 0xffffff);
+        applyWorldPack(near.id, near.scenery.kind);
       }
       const part = tr && (tr.kind !== 'ascent' || planeD < tr.d) ? TRANSIT[tr.kind] : near.particles; // v1.6: a transition's own particles
       const pk = PARTICLES[part.kind] ?? PARTICLES.snow;
@@ -1670,9 +1769,27 @@ export function createWorld(scene) {
   let fogPulse = 0;
   function fogIn(seconds = 2) { fogPulse = seconds; }
 
-  // Stage 1 Plains Blender PBR instanced scenery pack (zero extra draw calls; cleanly restored on other stages).
+  // Biome-aware Blender PBR instanced scenery pack across ALL 15 stages & mega-stage arcs (zero extra draw calls).
   const origArmGeo = arms[0].geometry;
-  let plainsPack = null, plainsPackLoading = false;
+  const sceneryGlbCache = new Map(); // url -> { geo, mat } | null
+  const sceneryGlbPending = new Set();
+  const PROP_GLB_URL = {
+    shrub: 'assets/models/p1_shrub.glb',
+    flower: 'assets/models/p1_flowers.glb',
+    spire: 'assets/models/w_spire.glb',
+    crystal: 'assets/models/w_crystal.glb',
+    lamp: 'assets/models/w_lamp.glb',
+    buoy: 'assets/models/w_buoy.glb',
+    torii: 'assets/models/w_torii.glb',
+    cairn: 'assets/models/w_cairn.glb',
+  };
+  const METAL_PAD_STAGES = new Set(['city', 'space', 'jetstream', 'volcano', 'neonvoid', 'starfox', 'starwars']);
+  const SAND_BIOMES = new Set(['canyon', 'desert', 'desertworld', 'twinsuns']);
+  const SNOW_BIOMES = new Set(['snow', 'snowfields', 'iceworld']);
+  const VOLCANO_BIOMES = new Set(['volcano', 'firelands', 'solarworld', 'bossworld']);
+  const SPACE_BIOMES = new Set(['space', 'asteroids', 'orbital', 'fleet', 'greatfleet', 'greatstation']);
+  let activeBiomeId = 'plains', activeScKind = 'oak';
+  let crystalMatA = null, crystalMatB = null;
   function firstMeshOf(glb) {
     let found = null;
     glb?.root?.traverse((o) => { if (!found && o.isMesh) found = o; });
@@ -1682,65 +1799,120 @@ export function createWorld(scene) {
     mat.userData.shared = true;
     return { geo: found.geometry, mat };
   }
-  function applyPlainsPack(on) {
-    groundMat.map = on ? meadowTex : null;
+  function wantSceneryGlb(url) {
+    if (!url) return null;
+    if (sceneryGlbCache.has(url)) return sceneryGlbCache.get(url);
+    if (!sceneryGlbPending.has(url)) {
+      sceneryGlbPending.add(url);
+      loadGlb(url).then((glb) => {
+        sceneryGlbPending.delete(url);
+        sceneryGlbCache.set(url, firstMeshOf(glb));
+        if (stage) applyWorldPack(activeBiomeId, activeScKind);
+      }).catch(() => { sceneryGlbPending.delete(url); });
+    }
+    return null;
+  }
+  function applyWorldPack(biomeId, scKind) {
+    activeBiomeId = biomeId;
+    activeScKind = scKind;
+    const isNeon = !!theme?.neon;
+    const isMetalPad = METAL_PAD_STAGES.has(stage?.id);
+    // Terrain detail texture per biome (Neon Void, Jetstream & Cloud World stay crisp untextured).
+    const tMap = isNeon || biomeId === 'jetstream' || biomeId === 'cloudworld' ? null
+      : SAND_BIOMES.has(biomeId) ? sandRockTex
+      : SNOW_BIOMES.has(biomeId) ? snowTex
+      : biomeId === 'city' ? asphaltTex
+      : VOLCANO_BIOMES.has(biomeId) ? volcanoTex
+      : SPACE_BIOMES.has(biomeId) ? lunarTex
+      : meadowTex;
+    groundMat.map = tMap;
     groundMat.needsUpdate = true;
-    wood.map = on ? plankTex : null;
-    wood.color.setHex(theme?.space ? 0x8e96a3 : on ? 0xffffff : 0xb07a45);
+    // Launch deck planks (wood stages) vs titanium runway deck (sci-fi / city / volcano / space stages).
+    wood.map = isNeon ? null : (isMetalPad ? metalDeckTex : plankTex);
+    wood.color.setHex(isNeon ? 0x161c34 : 0xffffff);
     wood.needsUpdate = true;
-    if (on && !plainsPack && !plainsPackLoading) {
-      plainsPackLoading = true;
-      Promise.all([
-        loadGlb('assets/models/p1_oak.glb'),
-        loadGlb('assets/models/p1_pine.glb'),
-        loadGlb('assets/models/p1_trunk.glb'),
-        loadGlb('assets/models/p1_rock.glb'),
-        loadGlb('assets/models/p1_shrub.glb'),
-        loadGlb('assets/models/p1_flowers.glb'),
-        loadGlb('assets/models/p1_fork_arm.glb'),
-      ]).then(([oak, pine, trunk, rock, shrub, flowers, fork]) => {
-        plainsPack = {
-          oak: firstMeshOf(oak),
-          pine: firstMeshOf(pine),
-          trunk: firstMeshOf(trunk),
-          rock: firstMeshOf(rock),
-          shrub: firstMeshOf(shrub),
-          flowers: firstMeshOf(flowers),
-          fork: firstMeshOf(fork),
-        };
-        if (stage?.id === 'plains') applyPlainsPack(true);
-      }).catch(() => {});
+
+    if (isNeon) {
+      balls.geometry = ballGeo; balls.material = ballMat;
+      cones.geometry = coneGeo; cones.material = coneMat;
+      trunks.geometry = trunkGeo; trunks.material = trunkMat;
+      rocks.geometry = rockGeo; rocks.material = rockMatSmall;
+      accentA.geometry = PROP_GEO[accentCfg.a]; accentA.material = accentMatA;
+      accentB.geometry = PROP_GEO[accentCfg.b]; accentB.material = accentMatB;
+      for (const a of arms) { a.geometry = origArmGeo; a.material = darkWood; }
+      plainsColTrunk.visible = plainsColCrown.visible = false;
+      return;
     }
-    const use = on && plainsPack;
-    balls.geometry = use && plainsPack.oak ? plainsPack.oak.geo : ballGeo;
-    balls.material = use && plainsPack.oak ? plainsPack.oak.mat : ballMat;
-    cones.geometry = use && plainsPack.pine ? plainsPack.pine.geo : coneGeo;
-    cones.material = use && plainsPack.pine ? plainsPack.pine.mat : coneMat;
-    trunks.geometry = use && plainsPack.trunk ? plainsPack.trunk.geo : trunkGeo;
-    trunks.material = use && plainsPack.trunk ? plainsPack.trunk.mat : trunkMat;
-    rocks.geometry = use && plainsPack.rock ? plainsPack.rock.geo : rockGeo;
-    rocks.material = use && plainsPack.rock ? plainsPack.rock.mat : rockMatSmall;
-    accentA.geometry = use && plainsPack.shrub ? plainsPack.shrub.geo : PROP_GEO[accentCfg.a];
-    accentA.material = use && plainsPack.shrub ? plainsPack.shrub.mat : accentMatA;
-    accentB.geometry = use && plainsPack.flowers ? plainsPack.flowers.geo : PROP_GEO[accentCfg.b];
-    accentB.material = use && plainsPack.flowers ? plainsPack.flowers.mat : accentMatB;
+
+    const trunkUrl = scKind === 'cactus' ? 'assets/models/w_cactus.glb'
+      : scKind === 'palm' ? 'assets/models/w_palm_trunk.glb' : 'assets/models/p1_trunk.glb';
+    const ballUrl = scKind === 'cactus' ? 'assets/models/w_cactus_flower.glb'
+      : scKind === 'palm' ? 'assets/models/w_palm_crown.glb' : 'assets/models/p1_oak.glb';
+    const coneUrl = scKind === 'snowpine' ? 'assets/models/w_snowpine.glb' : 'assets/models/p1_pine.glb';
+    const rockUrl = SAND_BIOMES.has(biomeId) ? 'assets/models/w_canyon_rock.glb'
+      : SNOW_BIOMES.has(biomeId) ? 'assets/models/w_snow_rock.glb'
+      : (VOLCANO_BIOMES.has(biomeId) || SPACE_BIOMES.has(biomeId)) ? 'assets/models/w_volcano_rock.glb'
+      : 'assets/models/p1_rock.glb';
+    const forkUrl = isMetalPad ? 'assets/models/w_fork_metal.glb' : 'assets/models/p1_fork_arm.glb';
+    const accAUrl = accentCfg.on ? PROP_GLB_URL[accentCfg.a] : null;
+    const accBUrl = accentCfg.on ? PROP_GLB_URL[accentCfg.b] : null;
+
+    const gTrunk = wantSceneryGlb(trunkUrl);
+    const gBall = wantSceneryGlb(ballUrl);
+    const gCone = wantSceneryGlb(coneUrl);
+    const gRock = wantSceneryGlb(rockUrl);
+    const gFork = wantSceneryGlb(forkUrl);
+    const gAccA = wantSceneryGlb(accAUrl);
+    const gAccB = wantSceneryGlb(accBUrl);
+
+    trunks.geometry = gTrunk ? gTrunk.geo : trunkGeo; trunks.material = gTrunk ? gTrunk.mat : trunkMat;
+    balls.geometry = gBall ? gBall.geo : ballGeo; balls.material = gBall ? gBall.mat : ballMat;
+    cones.geometry = gCone ? gCone.geo : coneGeo; cones.material = gCone ? gCone.mat : coneMat;
+    rocks.geometry = gRock ? gRock.geo : rockGeo; rocks.material = gRock ? gRock.mat : rockMatSmall;
+
+    // Crystals tint cleanly to each biome's accent colour; baked multi-colour props stay full-vibrancy white.
+    if (gAccA) {
+      accentA.geometry = gAccA.geo;
+      if (accentCfg.a === 'crystal') {
+        if (!crystalMatA) { crystalMatA = gAccA.mat.clone(); crystalMatA.userData.shared = true; }
+        crystalMatA.color.setHex(accentCfg.ca);
+        accentA.material = crystalMatA;
+      } else accentA.material = gAccA.mat;
+    } else { accentA.geometry = PROP_GEO[accentCfg.a]; accentA.material = accentMatA; }
+
+    if (gAccB) {
+      accentB.geometry = gAccB.geo;
+      if (accentCfg.b === 'crystal') {
+        if (!crystalMatB) { crystalMatB = gAccB.mat.clone(); crystalMatB.userData.shared = true; }
+        crystalMatB.color.setHex(accentCfg.cb);
+        accentB.material = crystalMatB;
+      } else accentB.material = gAccB.mat;
+    } else { accentB.geometry = PROP_GEO[accentCfg.b]; accentB.material = accentMatB; }
+
     for (const a of arms) {
-      a.geometry = use && plainsPack.fork ? plainsPack.fork.geo : origArmGeo;
-      a.material = use && plainsPack.fork ? plainsPack.fork.mat : darkWood;
+      a.geometry = gFork ? gFork.geo : origArmGeo;
+      a.material = gFork ? gFork.mat : darkWood;
     }
-    const useTrees = !!(use && plainsPack.oak && plainsPack.trunk);
+
+    // Upgrade corridor tree columns across every stage that has oak trees.
+    const oakEntry = sceneryGlbCache.get('assets/models/p1_oak.glb');
+    const trunkEntry = sceneryGlbCache.get('assets/models/p1_trunk.glb');
+    const hasTreeCols = !!(terrain?.columns?.some((t) => t.kind === 'tree'));
+    if (hasTreeCols && (!oakEntry || !trunkEntry)) {
+      wantSceneryGlb('assets/models/p1_oak.glb');
+      wantSceneryGlb('assets/models/p1_trunk.glb');
+    }
+    const useTrees = !!(hasTreeCols && oakEntry && trunkEntry);
     if (useTrees) {
-      plainsColTrunk.geometry = plainsPack.trunk.geo;
-      plainsColTrunk.material = plainsPack.trunk.mat;
-      plainsColCrown.geometry = plainsPack.oak.geo;
-      plainsColCrown.material = plainsPack.oak.mat;
-      if (terrain?.columns) {
-        terrain.columns.slice(0, 64).forEach((t, i) => {
-          if (t.kind === 'tree') { colBody.setMatrixAt(i, ZERO); colCap.setMatrixAt(i, ZERO); }
-        });
-        colBody.instanceMatrix.needsUpdate = true;
-        colCap.instanceMatrix.needsUpdate = true;
-      }
+      plainsColTrunk.geometry = trunkEntry.geo;
+      plainsColTrunk.material = trunkEntry.mat;
+      plainsColCrown.geometry = oakEntry.geo;
+      plainsColCrown.material = oakEntry.mat;
+      terrain.columns.slice(0, 64).forEach((t, i) => {
+        if (t.kind === 'tree') { colBody.setMatrixAt(i, ZERO); colCap.setMatrixAt(i, ZERO); }
+      });
+      colBody.instanceMatrix.needsUpdate = true;
+      colCap.instanceMatrix.needsUpdate = true;
     }
     plainsColTrunk.visible = plainsColCrown.visible = useTrees;
   }
@@ -1770,7 +1942,9 @@ export function createWorld(scene) {
     coneMat.color.setHex(sc === 'snowpine' ? 0x2f6b4f : sc === 'pine' ? 0x3f7a3a : 0x2f9e44);
     ballMat.color.setHex(sc === 'cactus' ? 0x4fb35a : sc === 'palm' ? 0x3fae4a : 0x51b848);
     trunkMat.color.setHex(sc === 'cactus' ? 0x3f9a4a : sc === 'palm' ? 0x9a7046 : 0x8a5a35);
-    applyAccents(theme.arcs ? theme.arcs[0].id : stage.id);
+    const initBiome = theme.arcs ? theme.arcs[0].id : stage.id;
+    const initSc = theme.arcs ? theme.arcs[0].scenery.kind : sc;
+    applyAccents(initBiome);
     spaceSky.visible = !!theme.space;
     earth.visible = true; moon.visible = !!theme.space;
     earth.material.color.setHex(0x3f86e8); land.material.color.setHex(0x4fb35a); // v1.6: Star Fox recolours / hides it
@@ -1780,7 +1954,7 @@ export function createWorld(scene) {
     wood.color.setHex(theme.space ? 0x8e96a3 : 0xb07a45);
     darkWood.color.setHex(theme.space ? 0xc9d0da : 0x7d5230);
     bandMat.emissive.setHex(theme.space ? 0x335577 : 0x000000);
-    applyPlainsPack(stage.id === 'plains');
+    applyWorldPack(initBiome, initSc);
     clouds.geometry = theme.space ? spaceCloudGeo : puffyCloudGeo;
     cloudMat.flatShading = !!theme.space; cloudMat.needsUpdate = true;
     cloudMat.color.setHex(theme.space ? 0x7a7d86 : theme.lava ? theme.lava.ash : 0xffffff);   // space: floating rock islets; v1.3 volcano: ash
